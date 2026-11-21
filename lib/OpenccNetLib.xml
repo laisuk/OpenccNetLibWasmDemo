@@ -17,7 +17,7 @@
             <para>
             This normalizer maps Unicode CJK Compatibility Ideographs to their
             UnicodeData decomposition targets. It is an optional Unicode compatibility
-            normalization pre-pass, not an OpenCC dictionary conversion.
+            normalization pre-pass, not an `OpenCC` dictionary conversion.
             </para>
             <para>
             Compatibility ideograph normalization is intentionally separate from
@@ -187,7 +187,7 @@
             <para>
             Each <see cref="T:OpenccNetLib.ConversionPlanCache.UnionKey"/> represents a fixed and well-defined
             dictionary combination (a “conversion slot”) corresponding to one
-            logical stage of the OpenCC conversion pipeline.
+            logical stage of the `OpenCC` conversion pipeline.
             </para>
             <para>
             These keys are shared across all conversion plans so that
@@ -423,7 +423,7 @@
             Retrieves a cached plan for the specified <paramref name="config"/>  
             and punctuation setting, or builds and caches a new plan if not found.
             </summary>
-            <param name="config">The OpenCC conversion configuration.</param>
+            <param name="config">The `OpenCC` conversion configuration.</param>
             <param name="punctuation">
             Whether the plan should include punctuation conversion dictionaries.
             </param>
@@ -514,7 +514,7 @@
             </remarks>
             <param name="d">
             The <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance containing all available
-            OpenCC dictionaries for the current configuration.
+            `OpenCC` dictionaries for the current configuration.
             </param>
             <param name="key">
             The <see cref="T:OpenccNetLib.ConversionPlanCache.UnionKey"/> identifying the dictionary group (conversion slot)
@@ -558,7 +558,7 @@
             </remarks>
             <param name="d">
             The <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance containing all available
-            OpenCC dictionaries for the current configuration.
+            `OpenCC` dictionaries for the current configuration.
             </param>
             <param name="key">
             The <see cref="T:OpenccNetLib.ConversionPlanCache.UnionKey"/> specifying which dictionary group to construct.
@@ -622,7 +622,7 @@
         </member>
         <member name="T:OpenccNetLib.CustomDictSpec">
             <summary>
-            Describes custom dictionary data to apply to one OpenCC dictionary slot.
+            Describes custom dictionary data to apply to one `OpenCC` dictionary slot.
             </summary>
             <remarks>
             Use <see cref="M:OpenccNetLib.CustomDictSpec.Parse(System.String)"/> for portable
@@ -635,7 +635,7 @@
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Slot">
             <summary>
-            Target OpenCC dictionary slot.
+            Target `OpenCC` dictionary slot.
             </summary>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Paths">
@@ -761,9 +761,9 @@
             some CJK extension characters may render as tofu boxes or missing-glyph placeholders.
             </para>
             <para>
-            This is not OpenCC linguistic conversion. It does not modify conversion dictionaries,
+            This is not `OpenCC` linguistic conversion. It does not modify conversion dictionaries,
             phrase matching, regional variant selection, script detection, or punctuation conversion.
-            Apply DeTofu after normal OpenCC conversion when both operations are needed.
+            Apply DeTofu after normal `OpenCC` conversion when both operations are needed.
             </para>
             <para>
             Unknown or unmapped characters are preserved unchanged. DeTofu never replaces unknown
@@ -1078,7 +1078,7 @@
         <member name="T:OpenccNetLib.DictWithMaxLength">
             <summary>
             Represents a dictionary with string keys and values plus derived key-length metadata.
-            Used for efficient word/phrase lookup in OpenCC conversion.
+            Used for efficient word/phrase lookup in `OpenCC` conversion.
             </summary>
         </member>
         <member name="P:OpenccNetLib.DictWithMaxLength.Dict">
@@ -1164,7 +1164,7 @@
         </member>
         <member name="T:OpenccNetLib.DictionaryMaxlength">
             <summary>
-            Holds all dictionary tables used by the OpenCC conversion engine.
+            Holds all dictionary tables used by the `OpenCC` conversion engine.
             </summary>
             <remarks>
             This type is a mutable data-transfer container for built-in dictionaries,
@@ -1468,7 +1468,7 @@
             
              <para>
              If no dictionary instance is provided, the dictionary is loaded from the
-             default OpenCC text dictionary sources via <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/>.
+             default `OpenCC` text dictionary sources via <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/>.
              </para>
              </summary>
              <param name="path">
@@ -1557,7 +1557,7 @@
         </member>
         <member name="F:OpenccNetLib.DictionaryLib.SlotFiles">
              <summary>
-             Maps internal OpenCC dictionary slot names to their default
+             Maps internal `OpenCC` dictionary slot names to their default
              dictionary text file names.
             
              <para>
@@ -1606,7 +1606,7 @@
         <member name="M:OpenccNetLib.DictionaryLib.GetSlot(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.DictSlot)">
              <summary>
              Retrieves a dictionary slot from a <see cref="T:OpenccNetLib.DictionaryMaxlength"/>
-             instance using its stable OpenCC slot name.
+             instance using its stable `OpenCC` slot name.
             
              <para>
              This helper centralizes slot resolution for append, override,
@@ -1614,7 +1614,7 @@
              </para>
             
              <para>
-             Slot names form part of the internal OpenCC dictionary contract used by
+             Slot names form part of the internal `OpenCC` dictionary contract used by
              <c>DictRefs</c>, starter indexes, and the starter-union caches owned by
              <see cref="T:OpenccNetLib.ConversionPlanCache"/>.
              </para>
@@ -1629,19 +1629,19 @@
              Target <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
              </param>
              <param name="slot">
-             OpenCC dictionary slot name.
+             `OpenCC` dictionary slot name.
              </param>
              <returns>
              The resolved <see cref="T:OpenccNetLib.DictWithMaxLength"/> dictionary slot.
              </returns>
              <exception cref="T:System.ArgumentException">
-             The specified slot name is not a supported OpenCC dictionary slot.
+             The specified slot name is not a supported `OpenCC` dictionary slot.
              </exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.SetSlot(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.DictSlot,OpenccNetLib.DictWithMaxLength)">
              <summary>
              Replaces a dictionary slot inside a <see cref="T:OpenccNetLib.DictionaryMaxlength"/>
-             instance using a stable OpenCC slot name.
+             instance using a stable `OpenCC` slot name.
             
              <para>
              This helper centralizes slot assignment for base dictionary loading,
@@ -1650,7 +1650,7 @@
              </para>
             
              <para>
-             Slot names form part of the internal OpenCC dictionary contract used by
+             Slot names form part of the internal `OpenCC` dictionary contract used by
              <c>DictRefs</c>, starter indexes, and the starter-union caches owned by
              <see cref="T:OpenccNetLib.ConversionPlanCache"/>.
              </para>
@@ -1666,18 +1666,18 @@
              Target <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
              </param>
              <param name="slot">
-             OpenCC dictionary slot name.
+             `OpenCC` dictionary slot name.
              </param>
              <param name="value">
              Replacement dictionary value.
              </param>
              <exception cref="T:System.ArgumentException">
-             The specified slot name is not a supported OpenCC dictionary slot.
+             The specified slot name is not a supported `OpenCC` dictionary slot.
              </exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.AppendSlot(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.DictSlot,System.String)">
              <summary>
-             Appends custom dictionary entries into an existing OpenCC dictionary slot.
+             Appends custom dictionary entries into an existing `OpenCC` dictionary slot.
             
              <para>
              Custom entries are loaded through the centralized dictionary loader and
@@ -1688,7 +1688,7 @@
              <para>
              This helper is intended for user terminology, organization-specific
              vocabulary, temporary conversion fixes, and domain-specific extensions
-             while preserving the existing OpenCC dictionary slot topology.
+             while preserving the existing `OpenCC` dictionary slot topology.
              </para>
             
              <para>
@@ -1702,13 +1702,13 @@
              Target <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
              </param>
              <param name="slot">
-             OpenCC dictionary slot name.
+             `OpenCC` dictionary slot name.
              </param>
              <param name="path">
              Path to the custom dictionary text file.
              </param>
              <exception cref="T:System.ArgumentException">
-             The specified slot name is not a supported OpenCC dictionary slot.
+             The specified slot name is not a supported `OpenCC` dictionary slot.
              </exception>
              <exception cref="T:System.IO.FileNotFoundException">
              The specified custom dictionary file could not be found.
@@ -1720,7 +1720,7 @@
             
              <para>
              This helper is used after mutating an existing dictionary, such as after
-             appending custom dictionary entries into a loaded OpenCC slot.
+             appending custom dictionary entries into a loaded `OpenCC` slot.
              </para>
             
              <para>
@@ -1743,20 +1743,20 @@
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})">
              <summary>
-             Loads OpenCC dictionary text files and constructs a fully normalized
+             Loads `OpenCC` dictionary text files and constructs a fully normalized
              <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
              </summary>
              <param name="relativeBaseDir">
-             Directory containing the base OpenCC dictionary text files, resolved under
+             Directory containing the base `OpenCC` dictionary text files, resolved under
              <see cref="P:System.AppContext.BaseDirectory"/>. Defaults to <c>dicts</c>.
              </param>
              <param name="overrides">
              Optional dictionary slot -> file path mapping used to fully replace
-             specific OpenCC dictionary slots.
+             specific `OpenCC` dictionary slots.
             
              Override files completely replace the corresponding built-in slot.
              This mode is intended for advanced users maintaining proprietary or
-             fully customized OpenCC dictionary copies.
+             fully customized `OpenCC` dictionary copies.
              </param>
              <param name="appends">
              Optional dictionary slot -> file path mapping used to append custom
@@ -1775,9 +1775,9 @@
              </returns>
              <remarks>
              <para>
-             This method follows the OpenCC dictionary slot structure and does not
+             This method follows the `OpenCC` dictionary slot structure and does not
              support arbitrary dynamic dictionary slots such as <c>user_dict</c>.
-             Custom dictionaries must attach to existing OpenCC slots such as
+             Custom dictionaries must attach to existing `OpenCC` slots such as
              <c>st_phrases</c> or <c>ts_phrases</c>.
              </para>
             
@@ -1797,7 +1797,7 @@
             
              <para>
              Unknown custom dictionary slots throw an
-             <see cref="T:System.ArgumentException"/> to preserve the internal OpenCC slot
+             <see cref="T:System.ArgumentException"/> to preserve the internal `OpenCC` slot
              contract used by <c>DictRefs</c>, starter indexes, and the starter-union
              caches owned by <see cref="T:OpenccNetLib.ConversionPlanCache"/>.
              </para>
@@ -1811,7 +1811,7 @@
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.LoadFile(System.String)">
              <summary>
-             Loads a dictionary from a UTF-8-compatible OpenCC text dictionary file.
+             Loads a dictionary from a UTF-8-compatible `OpenCC` text dictionary file.
             
              Each data line is tab-separated as <c>key[TAB]value</c>. Blank lines and
              lines beginning with <c>#</c> are ignored. If the value contains aliases or
@@ -1835,7 +1835,7 @@
              <remarks>
              <para>
              This method allows additional custom dictionary files and/or in-memory
-             dictionary pairs to be appended to or override specific OpenCC dictionary
+             dictionary pairs to be appended to or override specific `OpenCC` dictionary
              slots after the base dictionary has already been loaded.
              </para>
             
@@ -2080,7 +2080,7 @@
             <param name="path">Destination CBOR file path.</param>
             <param name="dictionary">
             Optional preloaded dictionary instance. When <see langword="null"/>, the
-            dictionary is built from the default OpenCC text dictionary sources via
+            dictionary is built from the default `OpenCC` text dictionary sources via
             <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/>.
             </param>
             <remarks>
@@ -2096,11 +2096,11 @@
             </summary>
             <param name="dictionary">
             Optional preloaded dictionary instance. When <see langword="null"/>, the
-            dictionary is built from the default OpenCC text dictionary sources via
+            dictionary is built from the default `OpenCC` text dictionary sources via
             <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/>.
             </param>
             <returns>
-            A CBOR payload containing all OpenCC dictionary slots and their precomputed
+            A CBOR payload containing all `OpenCC` dictionary slots and their precomputed
             length/starter metadata.
             </returns>
             <remarks>
@@ -2280,7 +2280,7 @@
         </member>
         <member name="T:OpenccNetLib.DictRefs">
              <summary>
-             Represents a fully resolved OpenCC conversion plan consisting of
+             Represents a fully resolved `OpenCC` conversion plan consisting of
              one to three sequential replacement rounds.
              </summary>
              <remarks>
@@ -2389,7 +2389,7 @@
         </member>
         <member name="T:OpenccNetLib.DictSlot">
             <summary>
-            Identifies a built-in OpenCC dictionary slot used by file-level custom
+            Identifies a built-in `OpenCC` dictionary slot used by file-level custom
             dictionary loading and post-load custom dictionary customization.
             </summary>
             <remarks>
@@ -2898,8 +2898,8 @@
             </remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <returns>A newly allocated byte array containing the rebuilt package.</returns>
         </member>
@@ -2914,8 +2914,8 @@
             </remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <returns>A newly allocated byte array containing the rebuilt package.</returns>
         </member>
@@ -2926,8 +2926,8 @@
             </summary>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task that resolves to the rebuilt package bytes.</returns>
@@ -2939,8 +2939,8 @@
             </summary>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task that resolves to the rebuilt package bytes.</returns>
@@ -2952,13 +2952,13 @@
             </summary>
             <remarks>
             This convenience overload preserves the established OpenccNetLib API and
-            forwards OpenCC conversion through the delegate-based streaming core.
+            forwards `OpenCC` conversion through the delegate-based streaming core.
             </remarks>
             <param name="inputPath">Path to the source Office or EPUB package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean)">
@@ -2969,8 +2969,8 @@
             <param name="inputPath">Path to the source Office or EPUB package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
             <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFileAsync(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean,System.Threading.CancellationToken)">
@@ -2981,8 +2981,8 @@
             <param name="inputPath">Path to the source package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task representing the conversion operation.</returns>
@@ -2995,8 +2995,8 @@
             <param name="inputPath">Path to the source package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
             <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
-            <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
+            <param name="converter">The initialized `OpenCC` converter.</param>
+            <param name="punctuation">Whether `OpenCC` punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task representing the conversion operation.</returns>
@@ -3226,7 +3226,7 @@
             packaging, or output handling.
             </para>
             <para>
-            Implementations may perform operations such as OpenCC conversion, compatibility
+            Implementations may perform operations such as `OpenCC` conversion, compatibility
             normalization, punctuation conversion, DeToFu processing, or any composition of
             preprocessing and postprocessing steps.
             </para>
@@ -3238,13 +3238,13 @@
         </member>
         <member name="T:OpenccNetLib.Opencc">
             <summary>
-            Main class for OpenCC text conversion. Provides methods for various conversion directions
+            Main class for `OpenCC` text conversion. Provides methods for various conversion directions
             (Simplified-Traditional, Traditional-Simplified, etc.) and supports multi-stage, high-performance conversion.
             </summary>
         </member>
         <member name="T:OpenccNetLib.Opencc.ConfigEntry">
             <summary>
-            Represents a single OpenCC configuration mapping entry.
+            Represents a single `OpenCC` configuration mapping entry.
             </summary>
             <remarks>
             This struct defines the canonical relationship between an
@@ -3254,7 +3254,7 @@
         </member>
         <member name="F:OpenccNetLib.Opencc.ConfigEntry.Id">
             <summary>
-            The OpenCC configuration identifier.
+            The `OpenCC` configuration identifier.
             </summary>
         </member>
         <member name="F:OpenccNetLib.Opencc.ConfigEntry.Name">
@@ -3271,7 +3271,7 @@
         </member>
         <member name="F:OpenccNetLib.Opencc.ConfigMap">
             <summary>
-            Canonical OpenCC configuration mapping table.
+            Canonical `OpenCC` configuration mapping table.
             </summary>
             <remarks>
             This array is the single authoritative source for all configuration mappings
@@ -3382,7 +3382,7 @@
             if parsing succeeded; otherwise, the default value.
             </param>
             <returns>
-            <c>true</c> if <paramref name="config"/> represents a supported OpenCC configuration;
+            <c>true</c> if <paramref name="config"/> represents a supported `OpenCC` configuration;
             <c>false</c> if <paramref name="config"/> is <c>null</c>, empty, whitespace-only,
             or not a recognized configuration name.
             </returns>
@@ -3393,7 +3393,7 @@
         </member>
         <member name="M:OpenccNetLib.Opencc.IsValidConfig(System.String)">
             <summary>
-            Determines whether the specified configuration name is a supported OpenCC configuration.
+            Determines whether the specified configuration name is a supported `OpenCC` configuration.
             </summary>
             <param name="config">
             The configuration name to validate (for example, <c>"s2t"</c>, <c>"t2hk"</c>).
@@ -3409,7 +3409,7 @@
         </member>
         <member name="M:OpenccNetLib.Opencc.GetSupportedConfigs">
             <summary>
-            Gets a read-only collection of all supported OpenCC configuration names.
+            Gets a read-only collection of all supported `OpenCC` configuration names.
             </summary>
             <returns>
             A stable, read-only collection of canonical configuration names
@@ -3423,7 +3423,7 @@
         </member>
         <member name="F:OpenccNetLib.Opencc._configId">
             <summary>
-            Holds the current OpenCC configuration identifier.
+            Holds the current `OpenCC` configuration identifier.
             </summary>
             <remarks>
             This field is the single source of truth for the active configuration.
@@ -3491,7 +3491,7 @@
         </member>
         <member name="P:OpenccNetLib.Opencc.Config">
             <summary>
-            Gets or sets the current OpenCC conversion configuration using the legacy string-based API.
+            Gets or sets the current `OpenCC` conversion configuration using the legacy string-based API.
             </summary>
             <value>
             A canonical configuration name such as <c>"s2t"</c> or <c>"tw2sp"</c>.
@@ -3526,7 +3526,7 @@
             Sets the conversion configuration using an <see cref="T:OpenccNetLib.OpenccConfig"/> enum value.
             </summary>
             <param name="configEnum">
-            The OpenCC configuration identifier to apply.
+            The `OpenCC` configuration identifier to apply.
             </param>
             <remarks>
             This overload is the preferred way to set the configuration when using strongly typed APIs.
@@ -3664,7 +3664,7 @@
         </member>
         <member name="M:OpenccNetLib.Opencc.UseCustomDictionary(OpenccNetLib.DictionaryMaxlength)">
             <summary>
-            Overrides the default OpenCC planning source with a custom  
+            Overrides the default `OpenCC` planning source with a custom  
             <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance by updating the global  
             <see cref="T:OpenccNetLib.ConversionPlanCache"/> provider and clearing all cached plans.
             </summary>
@@ -3872,7 +3872,7 @@
         <member name="T:OpenccNetLib.Opencc.ConvertTuning">
             <summary>
             Centralized thresholds and tuning parameters controlling how  
-            OpenCC conversion routines choose between linear and parallel paths.  
+            `OpenCC` conversion routines choose between linear and parallel paths.  
             </summary>
             <remarks>
             These constants define when the converter switches from single-threaded  
@@ -4045,7 +4045,7 @@
         <member name="T:OpenccNetLib.Opencc.Range">
             <summary>
             Represents a half-open character range [Start, End) within an input span.
-            Used internally by OpenCC to track non-delimiter and delimiter segments.
+            Used internally by `OpenCC` to track non-delimiter and delimiter segments.
             </summary>
         </member>
         <member name="P:OpenccNetLib.Opencc.Range.Start">
@@ -4116,7 +4116,7 @@
             consistency, and reduces GC pressure during high-throughput conversions.
             </remarks>
             <param name="configEnum">
-            The OpenCC conversion configuration (e.g., <c>S2T</c>, <c>T2HK</c>, <c>TW2S</c>).
+            The `OpenCC` conversion configuration (e.g., <c>S2T</c>, <c>T2HK</c>, <c>TW2S</c>).
             </param>
             <param name="punctuation">
             When <see langword="true"/>, includes punctuation conversion;  
@@ -4138,7 +4138,7 @@
             <see cref="P:OpenccNetLib.Opencc.IsPreserveIds"/>.
             </remarks>
             <param name="inputText">The text to convert.</param>
-            <param name="config">The OpenCC configuration whose conversion plan is used.</param>
+            <param name="config">The `OpenCC` configuration whose conversion plan is used.</param>
             <param name="punctuation">
             <see langword="true"/> to include punctuation conversion; otherwise, <see langword="false"/>.
             </param>
@@ -4391,12 +4391,12 @@
             <para>
             This optional preprocessing operation maps only CJK Compatibility Ideographs to their
             canonical ideograph targets. It does not apply the curated Unicode compatibility table,
-            perform OpenCC linguistic conversion, or implement general-purpose NFC, NFD, NFKC, or NFKD.
+            perform `OpenCC` linguistic conversion, or implement general-purpose NFC, NFD, NFKC, or NFKD.
             </para>
             <para>
             Mappings are one Unicode scalar to one Unicode scalar. Unmapped text and malformed UTF-16
             surrogate code units are preserved. The original string instance is returned when no mapping
-            applies. The recommended pipeline is compatibility normalization, OpenCC conversion, then
+            applies. The recommended pipeline is compatibility normalization, `OpenCC` conversion, then
             optional <see cref="M:OpenccNetLib.Opencc.DeTofu(System.String,OpenccNetLib.DeTofuLevel)"/> display fallback.
             </para>
             </remarks>
@@ -4423,10 +4423,10 @@
             Compatibility Ideograph table.
             </para>
             <para>
-            This is not OpenCC linguistic conversion and is not general-purpose NFC, NFD, NFKC, or NFKD.
+            This is not `OpenCC` linguistic conversion and is not general-purpose NFC, NFD, NFKC, or NFKD.
             Every mapping is one non-ASCII Unicode scalar to one Unicode scalar; ASCII sources are rejected
             when the table is loaded. Unmapped text and malformed surrogates are preserved, and the original
-            string instance is returned when no mapping applies. Apply normalization before OpenCC conversion
+            string instance is returned when no mapping applies. Apply normalization before `OpenCC` conversion
             and optional DeTofu processing.
             </para>
             </remarks>
@@ -4453,10 +4453,10 @@
             CJK Compatibility Ideograph mapping to the resulting scalar.
             </para>
             <para>
-            This is not OpenCC linguistic conversion and is not general-purpose NFC, NFD, NFKC, or NFKD.
+            This is not `OpenCC` linguistic conversion and is not general-purpose NFC, NFD, NFKC, or NFKD.
             Mappings remain one Unicode scalar to one Unicode scalar; curated-table sources cannot be ASCII.
             Unmapped text and malformed surrogates are preserved, and the original string instance is returned
-            when no mapping applies. The recommended pipeline is extended compatibility normalization, OpenCC
+            when no mapping applies. The recommended pipeline is extended compatibility normalization, `OpenCC`
             conversion, then optional <see cref="M:OpenccNetLib.Opencc.DeTofu(System.String,OpenccNetLib.DeTofuLevel)"/> display fallback.
             </para>
             </remarks>
@@ -4483,7 +4483,7 @@
             non-BMP CJK extension characters may render as tofu boxes (□) or missing-glyph placeholders.
             </para>
             <para>
-            DeTofu is a display compatibility pass. It does not modify OpenCC conversion dictionaries,
+            DeTofu is a display compatibility pass. It does not modify `OpenCC` conversion dictionaries,
             phrase matching, regional variant selection, script detection, or punctuation conversion.
             </para>
             <para>
@@ -4589,7 +4589,7 @@
         </member>
         <member name="T:OpenccNetLib.OpenccConfig">
             <summary>
-            Represents all supported OpenCC conversion configurations.
+            Represents all supported `OpenCC` conversion configurations.
             </summary>
             <remarks>
             Each configuration defines a directional transformation between
@@ -4720,15 +4720,15 @@
         <member name="T:OpenccNetLib.OpenccConfigExtensions">
             <summary>
             Provides helpers for converting <see cref="T:OpenccNetLib.OpenccConfig"/> values to their
-            canonical lowercase OpenCC configuration names.
+            canonical lowercase `OpenCC` configuration names.
             </summary>
         </member>
         <member name="M:OpenccNetLib.OpenccConfigExtensions.ToCanonicalName(OpenccNetLib.OpenccConfig)">
             <summary>
-            Converts an <see cref="T:OpenccNetLib.OpenccConfig"/> value to its canonical OpenCC configuration name
+            Converts an <see cref="T:OpenccNetLib.OpenccConfig"/> value to its canonical `OpenCC` configuration name
             (for example, <c>"s2t"</c>, <c>"s2twp"</c>, or <c>"s2seal"</c>).
             </summary>
-            <param name="config">The OpenCC configuration to convert.</param>
+            <param name="config">The `OpenCC` configuration to convert.</param>
             <returns>The canonical lowercase configuration name.</returns>
             <exception cref="T:System.ArgumentOutOfRangeException">
             <paramref name="config"/> is not a defined <see cref="T:OpenccNetLib.OpenccConfig"/> value.
@@ -4906,7 +4906,7 @@
             <item>
             <description>
             Astral (non-BMP) starters share their high-surrogate bucket (<c>c0</c>),
-            which is sufficient because current OpenCC data only includes
+            which is sufficient because current `OpenCC` data only includes
             single-scalar astral characters (length 2) in
             <c>st_characters</c> and <c>ts_characters</c>.  If future datasets include
             astral phrases, the existing layout remains safe—it will simply probe a few
@@ -4917,7 +4917,7 @@
             </para>
             <para>
             Using pre-deserialized masks avoids rescanning every dictionary key and
-            typically saves 5–15 ms of startup time for large OpenCC dictionaries.
+            typically saves 5–15 ms of startup time for large `OpenCC` dictionaries.
             </para>
             </remarks>
             <param name="dictionaries">
