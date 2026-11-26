@@ -34,11 +34,16 @@
             </span>
         </h3>
         <div class="toolbar">
-            <button @onclick="PasteAsync">Paste</button>
-            <button @onclick="NormalizeAsync">Normalize</button>
-            <button @onclick="ClearInputAsync">&#x2717; Clear</button>
+            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(PasteAsync)">Paste</button>
+            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(NormalizeAsync)">Normalize</button>
+            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(ClearInputAsync)">&#x2717; Clear</button>
         </div>
         <div id="editor-left" class="editor-box"></div>
+        <div id="pdf-progress" class="pdf-progress" hidden>
+            <progress aria-label="PDF extraction progress"></progress>
+            <span role="status"></span>
+            <button type="button" class="btn btn-secondary">Cancel</button>
+        </div>
     </div>
 
     <div>
@@ -64,19 +69,34 @@
     </label>
 </div>
 
+<fieldset class="pdf-options">
+    <legend>PDF extraction</legend>
+    <label><input id="pdf-page-headers" type="checkbox"/> Add page headers</label>
+    <label><input id="pdf-reflow" type="checkbox" @bind="_pdfReflow"/> CJK paragraph reflow</label>
+    <label><input id="pdf-compact" type="checkbox" disabled="@(!_pdfReflow)"/> Compact paragraph spacing</label>
+    <label><input id="pdf-ignore-untrusted" type="checkbox"/> Ignore untrusted PDF text</label>
+    <label>Custom heading regex
+        <input id="pdf-heading-regex" type="text" spellcheck="false" disabled="@(!_pdfReflow)"
+               aria-describedby="pdf-heading-feedback"/>
+    </label>
+    <span id="pdf-heading-feedback" class="pdf-heading-feedback" role="status" hidden></span>
+</fieldset>
+
 <div class="row file-row">
     <label class="button-like">
         &#x2912; Open File
         <InputFile id="text-file-input"
-                   class="hidden-file-input"
-                   OnChange="OpenTextFileAsync"
-                   accept=".txt,.md,.docx,.odt,.epub"/>
+                   hidden
+                   OnChange="e => RunInputOperationAsync(() => OpenTextFileAsync(e))"
+                   disabled="@InputOperationBusy"
+                   accept=".txt,.md,.docx,.odt,.epub,.pdf"/>
     </label>
 
     <label for="textEncoding">Encoding:</label>
     <select id="textEncoding"
             value="@_textEncoding"
-            @onchange="OnEncodingChangedAsync">
+            disabled="@InputOperationBusy"
+            @onchange="e => RunInputOperationAsync(() => OnEncodingChangedAsync(e))">
         <option value="utf-8">UTF-8</option>
         <option value="utf-16le">UTF-16 LE</option>
         <option value="utf-16be">UTF-16 BE</option>
@@ -87,6 +107,11 @@
 
     <button class="btn btn-primary" @onclick="ConvertTextAsync">Convert →</button>
 </div>
+
+@if (_displayOpenedFileName is not null)
+{
+    <small class="opened-file-name">@_displayOpenedFileName</small>
+}
 
 <div class="row">
     <label>
@@ -119,7 +144,8 @@
     </small>
 
     <InputFile id="office-file-input" class="office-file-input"
-               OnChange="ConvertOfficeFileAsync"
+               OnChange="e => RunInputOperationAsync(() => ConvertOfficeFileAsync(e))"
+               disabled="@InputOperationBusy"
                accept=".docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.txt,.md"/>
 </div>
 
@@ -240,6 +266,14 @@
         draft.Entries = await Js.InvokeAsync<string>("openccDemo.insertDictionaryTab", draft.Id);
 
     private DotNetObjectReference<Home>? _selfReference;
+    private IJSObjectReference? _pdfModule;
+    private IJSObjectReference? _pdfSession;
+    private bool _disposed;
+    private bool _pdfReflow = true;
+    private bool _pdfBusy;
+    private bool _inputOperationBusy;
+    private bool InputOperationBusy => !_editorsReady || _pdfBusy || _inputOperationBusy;
+
 
     private string _config = "s2t";
     private bool _punctuation;
@@ -250,7 +284,7 @@
     private string _textEncoding = "utf-8";
     private string _openedTextFileName = "";
     private byte[]? _openedTextFileBytes;
-    private bool _preserveOpenedTextFile;
+    private string? _displayOpenedFileName;
 
     private byte[]? _officeOutputBytes;
     private string _officeInputName = "";
@@ -311,8 +345,6 @@
             _selfReference,
             nameof(OnCodeMirrorInputChanged));
 
-        _editorsReady = true;
-
         var saved = await Js.InvokeAsync<PreservedOfficeState?>(
             "openccDemo.getPreservedOfficeState");
 
@@ -330,13 +362,81 @@
             "openccDemo.initializeOfficeDrop",
             "office-drop",
             "office-file-input");
+
+        var module = await Js.InvokeAsync<IJSObjectReference>("import", "./pdfiumInterop.js");
+        if (_disposed)
+        {
+            await module.DisposeAsync();
+            return;
+        }
+
+        _pdfModule = module;
+        var session = await module.InvokeAsync<IJSObjectReference>(
+            "initialize", _selfReference, MaxFileBytes);
+        if (_disposed)
+        {
+            await session.InvokeVoidAsync("dispose");
+            await session.DisposeAsync();
+            return;
+        }
+
+        _pdfSession = session;
+        _editorsReady = true;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public bool BeginPdfExtraction(string fileName)
+    {
+        if (_disposed || InputOperationBusy)
+            return false;
+
+        _pdfBusy = true;
+        _status = $"Opening {fileName}…";
+        StateHasChanged();
+        return true;
+    }
+
+    [JSInvokable]
+    public void EndPdfExtraction(string status, string? fileName)
+    {
+        if (_disposed)
+            return;
+
+        if (fileName is not null)
+        {
+            ClearOpenedTextFile();
+            _displayOpenedFileName = fileName;
+        }
+
+        _pdfBusy = false;
+        _status = status;
+        StateHasChanged();
+    }
+
+    private async Task RunInputOperationAsync(Func<Task> operation)
+    {
+        if (_disposed || InputOperationBusy)
+            return;
+
+        _inputOperationBusy = true;
+        try
+        {
+            await operation();
+        }
+        finally
+        {
+            _inputOperationBusy = false;
+        }
     }
 
     [JSInvokable]
     public Task OnCodeMirrorInputChanged()
     {
-        if (!_preserveOpenedTextFile)
-            ClearOpenedTextFile();
+        var hadDisplayedFile = _displayOpenedFileName is not null;
+        ClearOpenedInputSource();
+        if (hadDisplayedFile)
+            StateHasChanged();
 
         return Task.CompletedTask;
     }
@@ -364,6 +464,7 @@
         try
         {
             await Js.InvokeVoidAsync("openccDemo.pasteToInput");
+            ClearOpenedInputSource();
             await Js.InvokeVoidAsync("openccDemo.resetTextFileInput");
             _textEncoding = "utf-8";
             _status = "Pasted clipboard text into input.";
@@ -411,9 +512,8 @@
             var normalized =
                 _cc.NormalizeCompatExtended(text);
 
-            await SetInputTextAsync(
-                normalized,
-                preserveOpenedFileBytes: false);
+            await Js.InvokeVoidAsync("openccDemo.setInputText", normalized);
+            ClearOpenedInputSource();
 
             // await Js.InvokeVoidAsync("openccDemo.focusInput");
 
@@ -465,9 +565,8 @@
         if (!_editorsReady)
             return;
 
-        ClearOpenedTextFile();
-
         await Js.InvokeVoidAsync("openccDemo.clearInput");
+        ClearOpenedInputSource();
         await Js.InvokeVoidAsync("openccDemo.resetTextFileInput");
         // await Js.InvokeVoidAsync("openccDemo.focusInput");
 
@@ -581,6 +680,8 @@
         try
         {
             var format = GetFormat(file.Name);
+            if (format == "pdf")
+                return;
 
             if (format is "docx" or "odt" or "epub")
             {
@@ -593,7 +694,9 @@
                     _ => throw new NotSupportedException(format)
                 };
 
-                await SetInputTextAsync(text, preserveOpenedFileBytes: false);
+                await Js.InvokeVoidAsync("openccDemo.setInputText", text, true);
+                ClearOpenedTextFile();
+                _displayOpenedFileName = file.Name;
                 await Js.InvokeVoidAsync("openccDemo.focusInput");
 
                 _status = $"Extracted {file.Name} ({CountUnicodeScalars(text):N0} characters).";
@@ -643,14 +746,14 @@
             var encoding = TextFileEncoding.Resolve(_textEncoding);
             var text = encoding.GetString(_openedTextFileBytes);
 
-            await SetInputTextAsync(
-                text,
-                preserveOpenedFileBytes: true);
+            var fileName = _openedTextFileName;
+            await Js.InvokeVoidAsync("openccDemo.setInputText", text, true);
+            _displayOpenedFileName = fileName;
 
             await Js.InvokeVoidAsync("openccDemo.focusInput");
 
             _status =
-                $"Opened {_openedTextFileName} as {EncodingDisplayName(_textEncoding)} " +
+                $"Opened {fileName} as {EncodingDisplayName(_textEncoding)} " +
                 $"({CountUnicodeScalars(text):N0} characters).";
         }
         catch (Exception ex)
@@ -658,27 +761,6 @@
             _status =
                 $"Failed to decode file as {_textEncoding}: {ex.Message}";
         }
-    }
-
-    private async Task SetInputTextAsync(
-        string text,
-        bool preserveOpenedFileBytes)
-    {
-        _preserveOpenedTextFile = preserveOpenedFileBytes;
-
-        try
-        {
-            await Js.InvokeVoidAsync(
-                "openccDemo.setInputText",
-                text);
-        }
-        finally
-        {
-            _preserveOpenedTextFile = false;
-        }
-
-        if (!preserveOpenedFileBytes)
-            ClearOpenedTextFile();
     }
 
     private async Task ConvertOfficeFileAsync(InputFileChangeEventArgs e)
@@ -791,6 +873,12 @@
         _officeOutputName = "";
         _officeOutputMime = "application/octet-stream";
         _officeDownloadReady = false;
+    }
+
+    private void ClearOpenedInputSource()
+    {
+        ClearOpenedTextFile();
+        _displayOpenedFileName = null;
     }
 
     private void ClearOpenedTextFile()
@@ -914,8 +1002,18 @@
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         try
         {
+            if (_pdfSession is not null)
+            {
+                await _pdfSession.InvokeVoidAsync("dispose");
+                await _pdfSession.DisposeAsync();
+            }
+
+            if (_pdfModule is not null)
+                await _pdfModule.DisposeAsync();
+
             await Js.InvokeVoidAsync(
                 "openccDemo.clearInputChangedCallback");
         }

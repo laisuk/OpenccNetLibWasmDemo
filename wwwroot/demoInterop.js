@@ -5,6 +5,8 @@ window.openccDemo = (() => {
     let preservedOutputText = null;
     let openedTextChangedCallback = null;
     let addToHistoryAnnotation = null;
+    let inputRevision = 0;
+    let settingFileInput = false;
 
     let preservedOfficeInputName = "";
     let preservedDownloadBlob = null;
@@ -146,8 +148,9 @@ window.openccDemo = (() => {
             preservedInputText ?? initialText ?? "",
             false,
             () => {
-                if (openedTextChangedCallback) {
-                    openedTextChangedCallback();
+                inputRevision++;
+                if (!settingFileInput) {
+                    openedTextChangedCallback?.();
                 }
             },
             "inputCount",
@@ -244,8 +247,24 @@ window.openccDemo = (() => {
             return getEditorText(requireEditor(editorRight, "Output editor"));
         },
 
-        setInputText: function (text) {
-            setEditorText(requireEditor(editorLeft, "Input editor"), text);
+        setInputText: function (text, fromFile = false) {
+            // File workflows update their filename and retained bytes after this dispatch.
+            settingFileInput = fromFile;
+            try {
+                setEditorText(requireEditor(editorLeft, "Input editor"), text);
+            } finally {
+                settingFileInput = false;
+            }
+        },
+
+        captureInputRevision: function () {
+            const editor = requireEditor(editorLeft, "Input editor");
+            const revision = inputRevision;
+            return () => editor === editorLeft && editor.dom.isConnected && revision === inputRevision;
+        },
+
+        refreshInputCount: function () {
+            updateCharacterCount("inputCount", requireEditor(editorLeft, "Input editor").state.doc);
         },
 
         setOutputText: function (text) {
@@ -402,7 +421,7 @@ window.openccDemo = (() => {
 
                 const file = e.dataTransfer?.files?.[0];
 
-                if (!file) {
+                if (!file || input.disabled) {
                     return;
                 }
 

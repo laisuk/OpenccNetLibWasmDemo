@@ -29,6 +29,67 @@ select,
     border: 1px solid var(--bs-border-color);
 }
 
+.pdf-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 4px;
+}
+
+.pdf-options legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    padding: 0 4px;
+    font-size: 1rem;
+}
+
+.pdf-options input[type="text"] {
+    max-width: 100%;
+    color: var(--bs-body-color);
+    background: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 4px;
+}
+
+.pdf-heading-feedback {
+    flex-basis: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.pdf-heading-feedback[data-state="valid"] {
+    color: var(--bs-success-text-emphasis);
+}
+
+.pdf-heading-feedback[data-state="invalid"] {
+    color: var(--bs-danger-text-emphasis);
+}
+
+.pdf-options input:disabled {
+    opacity: .55;
+}
+
+.pdf-progress:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px;
+    background: var(--bs-tertiary-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 4px;
+}
+
+.pdf-progress progress {
+    flex: 1 1 100px;
+    accent-color: var(--bs-primary);
+}
+
 .editor-box ::deep .cm-editor {
     height: 360px;
     font-size: 16px;
@@ -61,8 +122,11 @@ select,
     user-select: none;
 }
 
-.hidden-file-input {
-    display: none;
+.opened-file-name {
+    display: block;
+    margin-top: 4px;
+    color: var(--bs-secondary-color);
+    overflow-wrap: anywhere;
 }
 
 .office-drop {
