@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace OpenccNetLibWasmDemo;
+namespace OpenccNetLibWasmDemo.helpers;
 
 // Uses the same C# detector and confidence thresholds as the Rust demo JS port.
 public static class TextFileEncoding

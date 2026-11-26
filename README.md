@@ -3,7 +3,8 @@
 A browser-based live demo for **OpenccNetLib**, running entirely client-side with Blazor WebAssembly.
 
 The demo supports high-performance Simplified/Traditional Chinese conversion, punctuation conversion, Unicode
-compatibility normalization, and local document conversion for DOCX, XLSX, PPTX, EPUB, and text files.
+compatibility normalization, local document conversion for DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, and text files;
+and direct text extraction from DOCX, ODT, and EPUB into the Input Editor.
 
 **Nothing is uploaded.** Text and documents are processed locally in your browser.
 
@@ -30,11 +31,40 @@ compatibility normalization, and local document conversion for DOCX, XLSX, PPTX,
 - Custom dictionary validation with transactional Apply and Reset
 - Automatic TXT/MD encoding detection with manual encoding selection
 - Raw text-file byte preservation for encoding recovery
+- DOCX, ODT, and EPUB text extraction directly into the Input Editor
+- DOCX list numbering, nested lists, Unicode bullets, and table text extraction
+- EPUB text extraction in spine reading order
 - DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, and MD conversion
 - Converted document download
 - Browser-local processing with no server upload
 - Static-site compatible
 - WebAssembly AOT deployment
+
+## Opening and converting files
+
+The demo provides two independent file workflows:
+
+| Workflow  | Supported formats                              | Result                                |
+|-----------|------------------------------------------------|---------------------------------------|
+| Open File | TXT, MD, DOCX, ODT, EPUB                       | Text loaded into the Input Editor     |
+| Drop Zone | DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, MD | Converted file available for download |
+
+Use **Open File** to extract document text without automatically converting or normalizing it.
+The extracted text can be edited, normalized, or converted using the selected `Opencc` configuration,
+punctuation option, and applied custom dictionaries. Extraction produces plain text rather than a
+formatted document preview.
+
+- DOCX: paragraphs, list numbering, nested lists, Unicode bullets, and tab-separated table cells.
+- ODT: paragraphs, headings, whitespace, lists, and tab-separated table cells.
+- EPUB: chapters in spine reading order, with navigation documents skipped by default.
+
+The Encoding selector applies to TXT/MD decoding only. DOCX, ODT, and EPUB handle their internal
+encodings through their document parsers. Opening these formats neither changes the selected
+encoding nor retains the original package bytes for re-decoding. Changing Encoding afterward
+leaves the extracted editor text unchanged.
+
+Use the **Drop Zone** when the goal is to convert the document itself and download the result in
+its original format. The existing document conversion pipeline remains independent of text extraction.
 
 ## Performance
 
@@ -72,6 +102,29 @@ This avoids re-rendering multi-megabyte editor content through the Blazor render
 responsive.
 
 CodeMirror is loaded through ES modules by `wwwroot/demoInterop.js`.
+
+### Reusable document extraction helpers
+
+`Helpers/OpenXmlHelper.cs` and `Helpers/EpubHelper.cs` reuse the platform-independent C# extraction
+logic from the desktop application. They use built-in .NET ZIP and XML APIs, with no additional
+NuGet packages or separate WebAssembly runtime required.
+
+The extraction APIs accept file paths, byte arrays, or streams and delegate to a single
+stream-based implementation per format:
+
+```csharp
+var docxText = OpenXmlHelper.ExtractDocxAllText(bytes);
+var odtText = OpenXmlHelper.ExtractOdtAllText(bytes);
+var epubText = EpubHelper.ExtractEpubAllText(bytes);
+```
+
+The byte-array overloads wrap the existing buffer in a read-only `MemoryStream` without copying
+it. Stream overloads leave caller-owned streams open. `Pages/Home.razor` dispatches by file format
+and sends extracted text through the existing CodeMirror interop. The helpers are imported through
+`_Imports.razor` using the `OpenccNetLibWasmDemo.Helpers` namespace.
+
+The existing 512 MiB input-file limit applies; practical limits also depend on browser memory
+and decompressed document size.
 
 ## Development
 
@@ -236,7 +289,8 @@ The document drop zone automatically detects TXT/MD encodings by default using t
 ported). Disable the checkbox to use the Encoding selector. Inconclusive detection requests
 manual selection rather than assuming UTF-8. Decoding rejects malformed input. TXT/MD results
 are UTF-8; Office/EPUB processing retains its existing pipeline. Open File retains undecoded
-bytes when detection is inconclusive so changing Encoding can recover the text.
+bytes when TXT/MD detection is inconclusive so changing Encoding can recover the text. Document
+extraction bypasses this encoding-recovery path.
 
 Custom dictionary cards contain exact source TAB target entries. Blank and # comment lines
 are ignored; one initial BOM is accepted. Spaces and additional tabs are preserved, unlike the
@@ -266,3 +320,8 @@ converter, Append/Override, config switching, reset, custom DOCX conversion, sup
 CJK detection, Unicode BOMs, manual decoding and inconclusive/malformed input. Theme checks
 exercise initialization, system changes, stored preferences and unavailable storage. Real
 browser/iPhone Safari layout, clipboard and download behavior require a browser smoke check.
+
+For document extraction, also check DOCX bullets and nested numbering (including numbering resets),
+ODT paragraphs and tables, and EPUB chapter ordering. Open a TXT/MD file followed by a document,
+then change Encoding and confirm the extracted text remains unchanged. Verify that the Drop Zone
+still converts documents in their original format.

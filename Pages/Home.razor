@@ -2,6 +2,7 @@
 @using System.Diagnostics
 @using System.Text
 @using OpenccNetLib
+@using OpenccNetLibWasmDemo.helpers
 @inject IJSRuntime Js
 @implements IAsyncDisposable
 
@@ -69,7 +70,7 @@
         <InputFile id="text-file-input"
                    class="hidden-file-input"
                    OnChange="OpenTextFileAsync"
-                   accept=".txt,.md"/>
+                   accept=".txt,.md,.docx,.odt,.epub"/>
     </label>
 
     <label for="textEncoding">Encoding:</label>
@@ -572,10 +573,36 @@
 
     private async Task OpenTextFileAsync(InputFileChangeEventArgs e)
     {
+        if (!_editorsReady)
+            return;
+
         var file = e.File;
 
         try
         {
+            var format = GetFormat(file.Name);
+
+            if (format is "docx" or "odt" or "epub")
+            {
+                var bytes = await ReadAllBytesAsync(file);
+                var text = format switch
+                {
+                    "docx" => OpenXmlHelper.ExtractDocxAllText(bytes),
+                    "odt" => OpenXmlHelper.ExtractOdtAllText(bytes),
+                    "epub" => EpubHelper.ExtractEpubAllText(bytes),
+                    _ => throw new NotSupportedException(format)
+                };
+
+                await SetInputTextAsync(text, preserveOpenedFileBytes: false);
+                await Js.InvokeVoidAsync("openccDemo.focusInput");
+
+                _status = $"Extracted {file.Name} ({CountUnicodeScalars(text):N0} characters).";
+                return;
+            }
+
+            if (format is not ("txt" or "md"))
+                throw new NotSupportedException($"Unsupported file format: {format}");
+
             _openedTextFileName = file.Name;
             _openedTextFileBytes = await ReadAllBytesAsync(file);
 
@@ -844,7 +871,7 @@
         // Keep punctuation conversion off for filenames, while honoring
         // the active converter and any applied custom dictionaries.
         var convertedStem = _convertFilename
-            ? _cc.Convert(stem, false)
+            ? _cc.Convert(stem)
             : stem;
 
         // Validate independently of the checkbox: even custom dictionaries

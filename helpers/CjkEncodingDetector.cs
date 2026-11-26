@@ -35,7 +35,7 @@
  * ***** END LICENSE BLOCK *****
  */
 
-namespace OpenccNetLibWasmDemo
+namespace OpenccNetLibWasmDemo.helpers
 {
     /// <summary>
     /// Detects Unicode encodings deterministically and falls back to a small,
