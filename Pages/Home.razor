@@ -12,7 +12,7 @@
 
 <div class="row config-row">
     <label for="config">Config:</label>
-    <select id="config" value="@_config" @onchange="OnConfigChanged">
+    <select id="config" disabled="@(_pdfDropSettings is not null)" value="@_config" @onchange="OnConfigChanged">
         @foreach (var config in _configs)
         {
             <option value="@config">@config</option>
@@ -35,8 +35,11 @@
         </h3>
         <div class="toolbar">
             <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(PasteAsync)">Paste</button>
-            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(NormalizeAsync)">Normalize</button>
-            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(ClearInputAsync)">&#x2717; Clear</button>
+            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(NormalizeAsync)">Normalize
+            </button>
+            <button disabled="@InputOperationBusy" @onclick="() => RunInputOperationAsync(ClearInputAsync)">&#x2717;
+                Clear
+            </button>
         </div>
         <div id="editor-left" class="editor-box"></div>
         <div id="pdf-progress" class="pdf-progress" hidden>
@@ -64,7 +67,7 @@
 
 <div class="row">
     <label>
-        <input type="checkbox" @bind="_punctuation"/>
+        <input type="checkbox" @bind="_punctuation" disabled="@(_pdfDropSettings is not null)"/>
         Enable punctuation conversion
     </label>
 </div>
@@ -119,8 +122,8 @@
         Auto-detect TXT/MD encoding in Drop Zone
     </label>
     <label
-        title="Convert the downloaded filename using the selected Opencc configuration. The file extension is preserved. Invalid Windows filenames are rejected.">
-        <input type="checkbox" @bind="_convertFilename">
+        title="Convert the downloaded filename using the selected Opencc configuration. PDF output uses .txt. Other output extensions are preserved. Invalid Windows filenames are rejected.">
+        <input type="checkbox" @bind="_convertFilename" disabled="@(_pdfDropSettings is not null)">
         Convert filename
     </label>
 </div>
@@ -132,21 +135,27 @@
     }
     else
     {
-        <strong>Click to open or drop a document, EPUB or text file here</strong>
+        <strong>Click to open or drop a document, EPUB, PDF or text file here</strong>
     }
 
     <small>
-        DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, MD — converted locally in your browser; nothing is uploaded
+        DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, MD, PDF — converted locally in your browser; nothing is uploaded
     </small>
     <small>
         TXT/MD auto-detects encoding when enabled; otherwise uses the selected encoding; Office documents and EPUB
-        handle text encoding internally.
+        handle text encoding internally. PDFs are extracted and converted to UTF-8 TXT.
     </small>
 
     <InputFile id="office-file-input" class="office-file-input"
                OnChange="e => RunInputOperationAsync(() => ConvertOfficeFileAsync(e))"
                disabled="@InputOperationBusy"
-               accept=".docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.txt,.md"/>
+               accept=".docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.txt,.md,.pdf"/>
+</div>
+
+<div id="pdf-drop-progress" class="pdf-progress" hidden>
+    <progress aria-label="PDF Drop Zone conversion progress"></progress>
+    <span role="status"></span>
+    <button type="button" class="btn btn-secondary">Cancel</button>
 </div>
 
 @if (_officeDownloadReady && !string.IsNullOrEmpty(_officeOutputName))
@@ -192,8 +201,11 @@
     }
     <div class="toolbar">
         <button @onclick="AddDictionary">&#x2b; Add New Custom Dictionary</button>
-        <button @onclick="ApplyDictionaries" class="btn btn-primary">&#x2713; Apply Dictionaries</button>
-        <button @onclick="ResetDictionaries">&#x267B; Reset to Default</button>
+        <button disabled="@(_pdfDropSettings is not null)" @onclick="ApplyDictionaries" class="btn btn-primary">&#x2713;
+            Apply Dictionaries
+        </button>
+        <button disabled="@(_pdfDropSettings is not null)" @onclick="ResetDictionaries">&#x267B; Reset to Default
+        </button>
     </div>
     <p role="status">Active: @(_dictionaries?.ActiveCount ?? 0) custom dictionaries. @_dictionaryStatus</p>
 </section>
@@ -245,6 +257,9 @@
 
     private void ApplyDictionaries()
     {
+        if (_pdfDropSettings is not null)
+            return;
+
         try
         {
             _dictionaries.Apply(_dictionaryDrafts);
@@ -258,6 +273,9 @@
 
     private void ResetDictionaries()
     {
+        if (_pdfDropSettings is not null)
+            return;
+
         _dictionaries.Reset();
         _dictionaryStatus = "Default dictionaries restored. Draft cards retained.";
     }
@@ -271,6 +289,10 @@
     private bool _disposed;
     private bool _pdfReflow = true;
     private bool _pdfBusy;
+    private PdfDropSettings? _pdfDropSettings;
+
+    private sealed record PdfDropSettings(Opencc Converter, bool Punctuation, bool ConvertFilename);
+
     private bool _inputOperationBusy;
     private bool InputOperationBusy => !_editorsReady || _pdfBusy || _inputOperationBusy;
 
@@ -286,10 +308,8 @@
     private byte[]? _openedTextFileBytes;
     private string? _displayOpenedFileName;
 
-    private byte[]? _officeOutputBytes;
     private string _officeInputName = "";
     private string _officeOutputName = "";
-    private string _officeOutputMime = "application/octet-stream";
     private bool _officeDownloadReady;
 
     private string ConfigDescription =>
@@ -352,16 +372,10 @@
         {
             _officeInputName = saved.InputName;
             _officeOutputName = saved.OutputName;
-            _officeOutputMime = saved.ContentType;
             _officeDownloadReady = true;
 
             StateHasChanged();
         }
-
-        await Js.InvokeVoidAsync(
-            "openccDemo.initializeOfficeDrop",
-            "office-drop",
-            "office-file-input");
 
         var module = await Js.InvokeAsync<IJSObjectReference>("import", "./pdfiumInterop.js");
         if (_disposed)
@@ -386,13 +400,16 @@
     }
 
     [JSInvokable]
-    public bool BeginPdfExtraction(string fileName)
+    public bool BeginPdfExtraction(string fileName, bool isDrop)
     {
         if (_disposed || InputOperationBusy)
             return false;
 
         _pdfBusy = true;
-        _status = $"Opening {fileName}…";
+        if (isDrop)
+            _pdfDropSettings = new(_cc, _punctuation, _convertFilename);
+
+        _status = isDrop ? $"Preparing {fileName} for conversion…" : $"Opening {fileName}…";
         StateHasChanged();
         return true;
     }
@@ -410,8 +427,43 @@
         }
 
         _pdfBusy = false;
+        _pdfDropSettings = null;
         _status = status;
         StateHasChanged();
+    }
+
+    [JSInvokable]
+    public string ConvertPdfDrop(string fileName, string text)
+    {
+        if (_disposed || _pdfDropSettings is not { } settings)
+            return "PDF conversion is no longer active.";
+
+        try
+        {
+            var outputName = ConvertedFileName(fileName, settings.Converter, settings.ConvertFilename, ".txt");
+            var stopwatch = Stopwatch.StartNew();
+            var bytes = Encoding.UTF8.GetBytes(settings.Converter.Convert(text, settings.Punctuation));
+            stopwatch.Stop();
+
+            // Publish the Blob and its UI state in the same synchronous WASM call.
+            ((IJSInProcessRuntime)Js).InvokeVoid(
+                "openccDemo.preserveOfficeResult", fileName, outputName, GetMimeType("txt"), bytes);
+            _officeInputName = fileName;
+            _officeOutputName = outputName;
+            _officeDownloadReady = true;
+
+            return $"PDF conversion completed.\n" +
+                   $"Config: {settings.Converter.GetConfig()}\n" +
+                   $"Punctuation: {(settings.Punctuation ? "enabled" : "disabled")}\n" +
+                   $"Input: {fileName}\n" +
+                   $"Output: {outputName}\n" +
+                   $"Conversion time: {stopwatch.Elapsed.TotalMilliseconds:F2} ms\n" +
+                   "Click Download converted file when ready.";
+        }
+        catch (Exception ex)
+        {
+            return $"PDF conversion failed for {fileName}: {ex.Message}";
+        }
     }
 
     private async Task RunInputOperationAsync(Func<Task> operation)
@@ -443,6 +495,9 @@
 
     private void OnConfigChanged(ChangeEventArgs e)
     {
+        if (_pdfDropSettings is not null)
+            return;
+
         var config = e.Value?.ToString()?.Trim() ?? "";
 
         if (!Opencc.IsValidConfig(config))
@@ -766,7 +821,11 @@
     private async Task ConvertOfficeFileAsync(InputFileChangeEventArgs e)
     {
         var file = e.File;
+        if (GetFormat(file.Name) == "pdf")
+            return;
+
         ClearOfficeResult();
+        await Js.InvokeVoidAsync("openccDemo.clearPreservedOfficeState");
 
         _officeInputName = file.Name;
 
@@ -818,9 +877,7 @@
 
             stopwatch.Stop();
 
-            _officeOutputName = ConvertedFileName(file.Name);
-            _officeOutputBytes = outputBytes;
-            _officeOutputMime = GetMimeType(format);
+            _officeOutputName = ConvertedFileName(file.Name, _cc, _convertFilename);
 
             _status =
                 $"Document conversion completed.\n" +
@@ -836,8 +893,8 @@
                 "openccDemo.preserveOfficeResult",
                 file.Name,
                 _officeOutputName,
-                _officeOutputMime,
-                _officeOutputBytes);
+                GetMimeType(format),
+                outputBytes);
 
             _officeDownloadReady = true;
         }
@@ -869,9 +926,7 @@
     private void ClearOfficeResult()
     {
         _officeInputName = "";
-        _officeOutputBytes = null;
         _officeOutputName = "";
-        _officeOutputMime = "application/octet-stream";
         _officeDownloadReady = false;
     }
 
@@ -951,15 +1006,16 @@
             or "epub" or "txt" or "md";
     }
 
-    private string ConvertedFileName(string fileName)
+    private static string ConvertedFileName(
+        string fileName, Opencc converter, bool convertFilename, string? outputExtension = null)
     {
-        var extension = Path.GetExtension(fileName);
+        var extension = outputExtension ?? Path.GetExtension(fileName);
         var stem = Path.GetFileNameWithoutExtension(fileName);
 
         // Keep punctuation conversion off for filenames, while honoring
         // the active converter and any applied custom dictionaries.
-        var convertedStem = _convertFilename
-            ? _cc.Convert(stem)
+        var convertedStem = convertFilename
+            ? converter.Convert(stem)
             : stem;
 
         // Validate independently of the checkbox: even custom dictionaries

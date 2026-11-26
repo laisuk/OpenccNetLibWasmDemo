@@ -1,7 +1,7 @@
-import { createPdfiumLoader } from "./pdfium/pdfium_bridge.js";
-import { loadClassicPdfium } from "./pdfium/load_classic_pdfium.js";
+import {createPdfiumLoader} from "./pdfium/pdfium_bridge.js";
+import {loadClassicPdfium} from "./pdfium/load_classic_pdfium.js";
 
-import { attachHeadingValidation, createRustLoader } from "./pdfiumHeadingValidation.js";
+import {attachHeadingValidation, createRustLoader} from "./pdfiumHeadingValidation.js";
 
 const loadRust = createRustLoader(() => import("./pdfium/pdfium_helper_wasm.js"));
 
@@ -17,7 +17,7 @@ async function loadWithCancellation(signal, start) {
     try {
         const cancelled = new Promise((_, reject) => {
             onAbort = () => reject(signal.reason);
-            signal.addEventListener("abort", onAbort, { once: true });
+            signal.addEventListener("abort", onAbort, {once: true});
         });
         // Keep shared initialization alive for the next selection.
         return await Promise.race([start(), cancelled]);
@@ -30,7 +30,7 @@ async function readPdf(file, signal) {
     signal.throwIfAborted();
     const reader = new FileReader();
     const abort = () => reader.abort();
-    signal.addEventListener("abort", abort, { once: true });
+    signal.addEventListener("abort", abort, {once: true});
     try {
         const buffer = await new Promise((resolve, reject) => {
             reader.onload = () => resolve(reader.result);
@@ -44,12 +44,77 @@ async function readPdf(file, signal) {
     }
 }
 
-export function initialize(dotNet, maxFileBytes) {
-    const input = document.getElementById("text-file-input");
-    const panel = document.getElementById("pdf-progress");
+function createProgressPanel(id) {
+    const panel = document.getElementById(id);
     const progress = panel.querySelector("progress");
-    const progressText = panel.querySelector('[role="status"]');
-    const cancelButton = panel.querySelector("button");
+    const text = panel.querySelector('[role="status"]');
+    const cancel = panel.querySelector("button");
+    return {
+        cancel,
+        stage(message, cancellable = true) {
+            progress.removeAttribute("value");
+            text.textContent = message;
+            cancel.hidden = !cancellable;
+            cancel.disabled = !cancellable;
+            panel.hidden = false;
+        },
+        page(page, total) {
+            progress.max = total;
+            progress.value = page;
+            text.textContent = `Page ${page} of ${total} (${Math.floor(page * 100 / total)}%)`;
+        },
+        hide() {
+            panel.hidden = true;
+        }
+    };
+}
+
+async function extractPdf(file, options, validation, progress, signal, maxFileBytes, showReflowStage) {
+    if (file.size > maxFileBytes) {
+        throw new Error(`File exceeds the ${maxFileBytes / (1024 * 1024)} MiB limit.`);
+    }
+
+    progress.stage("Initializing PDF extraction…");
+    if (options.headingPattern) {
+        await loadWithCancellation(signal, () => validation.validate(options.headingPattern));
+    }
+    const {bridge, rust} = await loadWithCancellation(signal, load);
+
+    progress.stage("Reading PDF…");
+    const bytes = await readPdf(file, signal);
+    const raw = await bridge.extract(bytes, {
+        pageHeaders: options.headers,
+        ignoreUntrustedPdfText: options.ignoreUntrusted,
+        signal,
+        onPage: progress.page
+    });
+    signal.throwIfAborted();
+    if (!options.reflow) return raw;
+
+    if (showReflowStage) {
+        await showSynchronousStage(progress, "Reflowing PDF text…", signal);
+    }
+    return options.headingPattern
+        ? rust.reflow_with_heading_regex(raw, options.headers, options.compact, options.headingPattern)
+        : rust.reflow(raw, options.headers, options.compact);
+}
+
+async function showSynchronousStage(progress, message, signal) {
+    signal.throwIfAborted();
+    progress.stage(message, false);
+    // Allow the browser to draw the stage before synchronous WASM work.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    signal.throwIfAborted();
+}
+
+let active = null;
+
+export function initialize(dotNet, maxFileBytes) {
+    const openInput = document.getElementById("text-file-input");
+    const dropInput = document.getElementById("office-file-input");
+    const dropZone = document.getElementById("office-drop");
+    const openProgress = createProgressPanel("pdf-progress");
+    const dropProgress = createProgressPanel("pdf-drop-progress");
     const pageHeaders = document.getElementById("pdf-page-headers");
     const ignoreUntrusted = document.getElementById("pdf-ignore-untrusted");
     const reflow = document.getElementById("pdf-reflow");
@@ -57,95 +122,67 @@ export function initialize(dotNet, maxFileBytes) {
     const validation = attachHeadingValidation(
         document.getElementById("pdf-heading-regex"), reflow,
         document.getElementById("pdf-heading-feedback"), loadRust);
-    let active = null;
+    let operation = null;
     let disposed = false;
 
-    function showIndeterminate(message) {
-        progress.removeAttribute("value");
-        progressText.textContent = message;
-    }
-
-    async function extract(file) {
+    async function processFile(file, isDrop) {
         const controller = new AbortController();
-        const { signal } = controller;
-        active = controller;
+        const {signal} = controller;
+        operation = active = controller;
+        const progress = isDrop ? dropProgress : openProgress;
 
         let started = false;
         let openedFileName = null;
         let status;
 
         try {
-            const inputIsCurrent = window.openccDemo.captureInputRevision();
-            const headers = pageHeaders.checked;
-            const ignoreUntrustedPdfText = ignoreUntrusted.checked;
-            const useReflow = reflow.checked;
-            const compactSpacing = useReflow && compact.checked;
-            const headingPattern = validation.pattern();
+            const inputIsCurrent = isDrop ? null : window.openccDemo.captureInputRevision();
+            const options = {
+                headers: pageHeaders.checked,
+                ignoreUntrusted: ignoreUntrusted.checked,
+                reflow: reflow.checked,
+                compact: reflow.checked && compact.checked,
+                headingPattern: validation.pattern()
+            };
 
-            started = await dotNet.invokeMethodAsync("BeginPdfExtraction", file.name);
+            started = await dotNet.invokeMethodAsync("BeginPdfExtraction", file.name, isDrop);
             if (!started) return;
             signal.throwIfAborted();
 
-            if (file.size > maxFileBytes) {
-                throw new Error(`File exceeds the ${maxFileBytes / (1024 * 1024)} MiB limit.`);
-            }
-
-            showIndeterminate("Initializing PDF extraction…");
-            cancelButton.disabled = false;
-            panel.hidden = false;
-            if (headingPattern) {
-                await loadWithCancellation(signal, () => validation.validate(headingPattern));
-            }
-            const { bridge, rust } = await loadWithCancellation(signal, load);
-
-            showIndeterminate("Reading PDF…");
-            const bytes = await readPdf(file, signal);
-            const raw = await bridge.extract(bytes, {
-                pageHeaders: headers,
-                ignoreUntrustedPdfText,
-                signal,
-                onPage(page, total) {
-                    progress.max = total;
-                    progress.value = page;
-                    progressText.textContent = `Page ${page} of ${total} (${Math.floor(page * 100 / total)}%)`;
-                }
-            });
+            const text = await extractPdf(file, options, validation, progress, signal, maxFileBytes, isDrop);
             signal.throwIfAborted();
 
-            let text = raw;
-            if (useReflow) {
-                text = headingPattern
-                    ? rust.reflow_with_heading_regex(raw, headers, compactSpacing, headingPattern)
-                    : rust.reflow(raw, headers, compactSpacing);
-            }
-
-            if (!inputIsCurrent()) {
+            if (isDrop) {
+                await showSynchronousStage(progress, "Converting with OpenCC…", signal);
+                status = await dotNet.invokeMethodAsync("ConvertPdfDrop", file.name, text);
+            } else if (inputIsCurrent()) {
+                window.openccDemo.setInputText(text, true);
+                openedFileName = file.name;
+                window.openccDemo.refreshInputCount();
+                window.openccDemo.focusInput();
+                status = `PDF extraction completed for ${file.name}.`;
+            } else {
                 status = "PDF extraction discarded because the input editor changed.";
-                return;
             }
-
-            window.openccDemo.setInputText(text, true);
-            openedFileName = file.name;
-            window.openccDemo.refreshInputCount();
-            window.openccDemo.focusInput();
-            status = `PDF extraction completed for ${file.name}.`;
         } catch (error) {
+            const task = isDrop ? "PDF conversion" : "PDF extraction";
             status = signal.aborted
-                ? "PDF extraction cancelled."
-                : `PDF extraction failed for ${file.name}: ${error?.message ?? String(error)}`;
+                ? `${task} cancelled.`
+                : `${task} failed for ${file.name}: ${error?.message ?? String(error)}`;
         } finally {
-            panel.hidden = true;
+            progress.hide();
             try {
                 if (started && !disposed) {
                     await dotNet.invokeMethodAsync("EndPdfExtraction", status, openedFileName);
                 }
             } finally {
-                active = null;
+                operation = active = null;
             }
         }
     }
 
     function onFileChange(event) {
+        const input = event.currentTarget;
         const file = input.files?.[0];
         const isPdf = file && /\.pdf$/i.test(file.name);
         if (!isPdf && !active) return;
@@ -153,29 +190,53 @@ export function initialize(dotNet, maxFileBytes) {
         // Blazor InputFile handles other formats on this same element.
         event.stopImmediatePropagation();
         input.value = "";
-        if (isPdf && !active && !disposed) {
-            void extract(file).catch(error => {
+        if (isPdf && !active && !disposed && !input.disabled) {
+            void processFile(file, input === dropInput).catch(error => {
                 if (!disposed) console.error("PDF status update failed.", error);
             });
         }
     }
 
-    function cancel() {
-        active?.abort();
-        cancelButton.disabled = true;
+    function onDragOver(event) {
+        event.preventDefault();
     }
 
-    input.addEventListener("change", onFileChange, true);
-    cancelButton.addEventListener("click", cancel);
+    function onDrop(event) {
+        event.preventDefault();
+        const file = event.dataTransfer?.files?.[0];
+        if (!file || active || dropInput.disabled) return;
+
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        dropInput.files = transfer.files;
+        dropInput.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+
+    function cancel(event) {
+        operation?.abort();
+        event.currentTarget.disabled = true;
+    }
+
+    openInput.addEventListener("change", onFileChange, true);
+    dropInput.addEventListener("change", onFileChange, true);
+    dropZone.addEventListener("dragover", onDragOver);
+    dropZone.addEventListener("drop", onDrop);
+    openProgress.cancel.addEventListener("click", cancel);
+    dropProgress.cancel.addEventListener("click", cancel);
 
     return {
         dispose() {
             disposed = true;
             validation.dispose();
-            cancel();
-            panel.hidden = true;
-            input.removeEventListener("change", onFileChange, true);
-            cancelButton.removeEventListener("click", cancel);
+            operation?.abort();
+            openProgress.hide();
+            dropProgress.hide();
+            openInput.removeEventListener("change", onFileChange, true);
+            dropInput.removeEventListener("change", onFileChange, true);
+            dropZone.removeEventListener("dragover", onDragOver);
+            dropZone.removeEventListener("drop", onDrop);
+            openProgress.cancel.removeEventListener("click", cancel);
+            dropProgress.cancel.removeEventListener("click", cancel);
         }
     };
 }

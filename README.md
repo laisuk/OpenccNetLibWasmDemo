@@ -4,7 +4,7 @@ A browser-based live demo for **OpenccNetLib**, running entirely client-side wit
 
 The demo supports high-performance Simplified/Traditional Chinese conversion, punctuation conversion, Unicode
 compatibility normalization, local document conversion for DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, and text files;
-and direct text extraction from DOCX, ODT, and EPUB into the Input Editor.
+and direct text extraction from DOCX, ODT, EPUB, and PDF into the Input Editor.
 
 **Nothing is uploaded.** Text and documents are processed locally in your browser.
 
@@ -31,10 +31,11 @@ and direct text extraction from DOCX, ODT, and EPUB into the Input Editor.
 - Custom dictionary validation with transactional Apply and Reset
 - Automatic TXT/MD encoding detection with manual encoding selection
 - Raw text-file byte preservation for encoding recovery
-- DOCX, ODT, and EPUB text extraction directly into the Input Editor
+- DOCX, ODT, EPUB, and PDF text extraction directly into the Input Editor
 - DOCX list numbering, nested lists, Unicode bullets, and table text extraction
 - EPUB text extraction in spine reading order
 - DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, and MD conversion
+- PDF extraction and `OpenCC` conversion to downloadable UTF-8 TXT
 - Converted document download
 - Browser-local processing with no server upload
 - Static-site compatible
@@ -44,10 +45,10 @@ and direct text extraction from DOCX, ODT, and EPUB into the Input Editor.
 
 The demo provides two independent file workflows:
 
-| Workflow  | Supported formats                              | Result                                |
-|-----------|------------------------------------------------|---------------------------------------|
-| Open File | TXT, MD, DOCX, ODT, EPUB                       | Text loaded into the Input Editor     |
-| Drop Zone | DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, MD | Converted file available for download |
+| Workflow  | Supported formats                                   | Result                                                    |
+|-----------|-----------------------------------------------------|-----------------------------------------------------------|
+| Open File | TXT, MD, DOCX, ODT, EPUB, PDF                       | Extracted text in the Input Editor                        |
+| Drop Zone | DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB, TXT, MD, PDF | Converted file available for download (UTF-8 TXT for PDF) |
 
 Use **Open File** to extract document text without automatically converting or normalizing it.
 The extracted text can be edited, normalized, or converted using the selected `Opencc` configuration,
@@ -63,8 +64,29 @@ encodings through their document parsers. Opening these formats neither changes 
 encoding nor retains the original package bytes for re-decoding. Changing Encoding afterward
 leaves the extracted editor text unchanged.
 
-Use the **Drop Zone** when the goal is to convert the document itself and download the result in
-its original format. The existing document conversion pipeline remains independent of text extraction.
+Use the **Drop Zone** to convert and download a file. Office and EPUB documents keep their original
+formats. PDFs are extracted and converted to UTF-8 TXT without changing either editor.
+
+### PDF options and limits
+
+Both PDF workflows use the same extraction options. Add page headers, ignore untrusted PDF text,
+or enable CJK paragraph reflow. Reflow also supports compact paragraph spacing and an optional
+custom heading regex. A blank regex uses built-in headings. Nonblank patterns are validated using
+Rust regex syntax. PDF processing ignores the TXT/MD encoding controls.
+
+**Open File** puts extracted PDF text in the Input Editor. **Drop Zone** applies the selected
+`OpenCC` config, punctuation setting, and applied dictionaries to the extracted text, then makes
+a UTF-8 TXT download available. The Convert filename option also applies to the PDF's filename
+stem, with punctuation conversion disabled for the stem.
+
+The 512 MiB input cap applies to PDFs. Practical limits can be lowered because the browser holds
+the original data, PDFium's copy, and the resulting text in memory. Drop Zone conversion also
+needs memory for interop, the converted text, and the download Blob. Each workflow loads PDFium
+on demand and reuses it for later files.
+
+Cancel is available during runtime initialization, file reading, and page extraction. Extraction
+can stop between pages. Drop Zone reflow and `OpenCC` conversion run synchronously, and their
+progress stages cannot be interrupted.
 
 ## Performance
 

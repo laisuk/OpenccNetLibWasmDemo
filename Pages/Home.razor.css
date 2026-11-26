@@ -151,7 +151,7 @@ select,
     margin-top: 6px;
 }
 
-.office-file-input {
+.office-drop ::deep .office-file-input {
     position: absolute;
     inset: 0;
     width: 100%;

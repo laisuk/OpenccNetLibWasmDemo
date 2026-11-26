@@ -346,21 +346,18 @@ window.openccDemo = (() => {
             contentType,
             bytes) {
 
+            const type = contentType || "application/octet-stream";
+            const blob = new Blob([bytes], {type});
+            const url = URL.createObjectURL(blob);
             if (preservedDownloadUrl) {
                 URL.revokeObjectURL(preservedDownloadUrl);
             }
 
             preservedOfficeInputName = inputName || "";
             preservedDownloadName = outputName || "converted";
-            preservedDownloadContentType =
-                contentType || "application/octet-stream";
-
-            preservedDownloadBlob = new Blob(
-                [bytes],
-                {type: preservedDownloadContentType});
-
-            preservedDownloadUrl =
-                URL.createObjectURL(preservedDownloadBlob);
+            preservedDownloadContentType = type;
+            preservedDownloadBlob = blob;
+            preservedDownloadUrl = url;
         },
 
         getPreservedOfficeState: function () {
@@ -404,34 +401,5 @@ window.openccDemo = (() => {
             }
         },
 
-        initializeOfficeDrop: function (dropId, inputId) {
-            const drop = document.getElementById(dropId);
-            const input = document.getElementById(inputId);
-
-            if (!drop || !input) {
-                return;
-            }
-
-            drop.addEventListener("dragover", e => {
-                e.preventDefault();
-            });
-
-            drop.addEventListener("drop", e => {
-                e.preventDefault();
-
-                const file = e.dataTransfer?.files?.[0];
-
-                if (!file || input.disabled) {
-                    return;
-                }
-
-                const transfer = new DataTransfer();
-                transfer.items.add(file);
-
-                input.files = transfer.files;
-                input.dispatchEvent(
-                    new Event("change", {bubbles: true}));
-            });
-        },
     };
 })();
