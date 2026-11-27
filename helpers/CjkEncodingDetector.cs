@@ -74,18 +74,11 @@ namespace OpenccNetLibWasmDemo.helpers
             ShiftJis
         }
 
-        public readonly struct Result
+        public readonly struct Result(EncodingKind encoding, int bomSize, float confidence)
         {
-            public Result(EncodingKind encoding, int bomSize, float confidence)
-            {
-                Encoding = encoding;
-                BomSize = bomSize;
-                Confidence = confidence;
-            }
-
-            public EncodingKind Encoding { get; }
-            public int BomSize { get; }
-            public float Confidence { get; }
+            public EncodingKind Encoding { get; } = encoding;
+            public int BomSize { get; } = bomSize;
+            public float Confidence { get; } = confidence;
 
             public bool Detected => Encoding != EncodingKind.Unknown;
             public bool HasBom => BomSize != 0;
@@ -390,16 +383,10 @@ namespace OpenccNetLibWasmDemo.helpers
             return new Result(best.Encoding, 0, best.Confidence);
         }
 
-        private readonly struct LegacyCandidate
+        private readonly struct LegacyCandidate(EncodingKind encoding, float confidence)
         {
-            public LegacyCandidate(EncodingKind encoding, float confidence)
-            {
-                Encoding = encoding;
-                Confidence = confidence;
-            }
-
-            public EncodingKind Encoding { get; }
-            public float Confidence { get; }
+            public EncodingKind Encoding { get; } = encoding;
+            public float Confidence { get; } = confidence;
         }
 
         private static float ProbeBig5(byte[] data, int offset, int count)
@@ -513,38 +500,26 @@ namespace OpenccNetLibWasmDemo.helpers
 
         private delegate int OrderGetter(byte first, byte second);
 
-        private sealed class DistributionAnalysis
+        private sealed class DistributionAnalysis(
+            uint[] frequentBits,
+            int tableSize,
+            float typicalDistributionRatio,
+            OrderGetter getOrder)
         {
             private const int MinimumDataThreshold = 4;
-            private readonly uint[] _frequentBits;
-            private readonly int _tableSize;
-            private readonly float _typicalDistributionRatio;
-            private readonly OrderGetter _getOrder;
 
             private int _totalChars;
             private int _freqChars;
 
-            public DistributionAnalysis(
-                uint[] frequentBits,
-                int tableSize,
-                float typicalDistributionRatio,
-                OrderGetter getOrder)
-            {
-                _frequentBits = frequentBits;
-                _tableSize = tableSize;
-                _typicalDistributionRatio = typicalDistributionRatio;
-                _getOrder = getOrder;
-            }
-
             public void HandleOneChar(byte first, byte second)
             {
-                var order = _getOrder(first, second);
+                var order = getOrder(first, second);
                 if (order < 0)
                     return;
 
                 _totalChars++;
 
-                if (order < _tableSize && IsFrequent(_frequentBits, order))
+                if (order < tableSize && IsFrequent(frequentBits, order))
                     _freqChars++;
             }
 
@@ -556,7 +531,7 @@ namespace OpenccNetLibWasmDemo.helpers
                 if (_totalChars == _freqChars) return 0.99F;
                 var ratio =
                     _freqChars /
-                    ((_totalChars - _freqChars) * _typicalDistributionRatio);
+                    ((_totalChars - _freqChars) * typicalDistributionRatio);
 
                 return ratio < 0.99F ? ratio : 0.99F;
             }
@@ -605,38 +580,25 @@ namespace OpenccNetLibWasmDemo.helpers
             }
         }
 
-        private sealed class CodingStateMachine
+        private sealed class CodingStateMachine(
+            byte[] classTable,
+            int classFactor,
+            byte[] stateTable,
+            byte[] charLenTable)
         {
-            private readonly byte[] _classTable;
-            private readonly int _classFactor;
-            private readonly byte[] _stateTable;
-            private readonly byte[] _charLenTable;
-
             private int _currentState = StateStart;
-
-            public CodingStateMachine(
-                byte[] classTable,
-                int classFactor,
-                byte[] stateTable,
-                byte[] charLenTable)
-            {
-                _classTable = classTable;
-                _classFactor = classFactor;
-                _stateTable = stateTable;
-                _charLenTable = charLenTable;
-            }
 
             public int CurrentCharLen { get; private set; }
 
             public int NextState(byte value)
             {
-                int byteClass = _classTable[value];
+                int byteClass = classTable[value];
 
                 if (_currentState == StateStart)
-                    CurrentCharLen = _charLenTable[byteClass];
+                    CurrentCharLen = charLenTable[byteClass];
 
                 _currentState =
-                    _stateTable[_currentState * _classFactor + byteClass];
+                    stateTable[_currentState * classFactor + byteClass];
 
                 return _currentState;
             }
@@ -696,7 +658,7 @@ namespace OpenccNetLibWasmDemo.helpers
         // from uchardet 0.0.5 nsMBCSSM.cpp.
 
         private static readonly byte[] ShiftJisClassTable =
-        {
+        [
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -712,22 +674,22 @@ namespace OpenccNetLibWasmDemo.helpers
             2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
             2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
             3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4,
-            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0,
-        };
+            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0
+        ];
 
         private static readonly byte[] ShiftJisStateTable =
-        {
+        [
             1, 0, 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2,
-            2, 2, 1, 1, 0, 0, 0, 0,
-        };
+            2, 2, 1, 1, 0, 0, 0, 0
+        ];
 
         private static readonly byte[] ShiftJisCharLenTable =
-        {
+        [
             0, 1, 1, 2, 0, 0
-        };
+        ];
 
         private static readonly byte[] Big5ClassTable =
-        {
+        [
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -743,22 +705,22 @@ namespace OpenccNetLibWasmDemo.helpers
             3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
             3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
             3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0,
-        };
+            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0
+        ];
 
         private static readonly byte[] Big5StateTable =
-        {
+        [
             1, 0, 0, 3, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1,
-            1, 0, 0, 0, 0, 0, 0, 0,
-        };
+            1, 0, 0, 0, 0, 0, 0, 0
+        ];
 
         private static readonly byte[] Big5CharLenTable =
-        {
+        [
             0, 1, 1, 2, 0
-        };
+        ];
 
         private static readonly byte[] Gb18030ClassTable =
-        {
+        [
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -774,27 +736,27 @@ namespace OpenccNetLibWasmDemo.helpers
             6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
             6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
             6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-            6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 0,
-        };
+            6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 0
+        ];
 
         private static readonly byte[] Gb18030StateTable =
-        {
+        [
             1, 0, 0, 0, 0, 0, 3, 1, 1, 1, 1, 1, 1, 1, 2, 2,
             2, 2, 2, 2, 2, 1, 1, 0, 4, 1, 0, 0, 1, 1, 1, 1,
-            1, 1, 5, 1, 1, 1, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0,
-        };
+            1, 1, 5, 1, 1, 1, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0
+        ];
 
         private static readonly byte[] Gb18030CharLenTable =
-        {
+        [
             0, 1, 1, 1, 1, 1, 2
-        };
+        ];
 
         // uchardet's distribution algorithm only asks whether a frequency
         // rank is in the top 512. Keeping one bit per table entry preserves
         // that behavior while avoiding ~9K Int16 values in a single-file port.
 
         private static readonly uint[] JisFrequentBits =
-        {
+        [
             0x1900037Fu, 0x01F86608u, 0x00080000u, 0x00000020u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
             0xA8000000u, 0xF7FFFFFAu, 0xBFB6DBFFu, 0xEF001B7Fu, 0xEDD7F5D7u, 0x77FF7DD7u, 0x0000045Fu, 0x00000000u,
             0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x20040000u, 0x00000000u, 0x00000000u, 0x00000000u,
@@ -812,13 +774,13 @@ namespace OpenccNetLibWasmDemo.helpers
             0x00010004u, 0x00004004u, 0x00000020u, 0x01000001u, 0x00020080u, 0x08000010u, 0x02021080u, 0x00040458u,
             0x02810048u, 0x42001060u, 0x02008408u, 0x00001401u, 0x01000001u, 0x00000080u, 0x40001002u, 0x00200380u,
             0x40912028u, 0x04100000u, 0x51102020u, 0xC0208000u, 0x00084010u, 0x00104008u, 0x00000120u, 0x20000020u,
-            0x00000048u,
-        };
+            0x00000048u
+        ];
 
         // Hiragana 2-character sequence frequency categories from JpCntx.cpp.
         // Flattened row-major from the original 83 x 83 table.
         private static readonly byte[] JapaneseContext =
-        {
+        [
             0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -1249,11 +1211,11 @@ namespace OpenccNetLibWasmDemo.helpers
             3, 3, 3, 4, 3, 5, 3, 3, 1, 3, 2, 4, 5, 5, 5, 5,
             4, 3, 4, 5, 5, 3, 2, 2, 3, 3, 3, 3, 2, 3, 3, 1,
             2, 3, 2, 4, 3, 3, 3, 4, 0, 4, 0, 2, 0, 4, 3, 2,
-            2, 1, 2, 0, 3, 0, 0, 4, 1,
-        };
+            2, 1, 2, 0, 3, 0, 0, 4, 1
+        ];
 
         private static readonly uint[] Big5FrequentBits =
-        {
+        [
             0x20BA8DE9u, 0x40E91D50u, 0x4B4C4826u, 0x3012B810u, 0xA08482CDu, 0x17200A22u, 0x2A264062u, 0x14C0A142u,
             0x04891300u, 0x0F2CC002u, 0x198F8400u, 0x03022704u, 0x00070831u, 0x44180E04u, 0x05A00831u, 0x00011142u,
             0x00000001u, 0x00044000u, 0x00888808u, 0x01C00511u, 0x80000082u, 0xA0A10180u, 0x07201001u, 0x4074002Au,
@@ -1274,11 +1236,11 @@ namespace OpenccNetLibWasmDemo.helpers
             0x12000000u, 0x00000080u, 0x00000020u, 0x20000000u, 0x00000000u, 0x50020008u, 0x00000000u, 0x02800200u,
             0x00000020u, 0x00010000u, 0x00000001u, 0x00008000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000210u,
             0x00000080u, 0x00000000u, 0x00000000u, 0x00080000u, 0x82800020u, 0x00000000u, 0x00000000u, 0x000A8000u,
-            0x00010000u, 0x00010000u, 0x00000000u, 0x00180000u, 0x00000001u, 0x40800000u, 0x01000010u, 0x00220000u,
-        };
+            0x00010000u, 0x00010000u, 0x00000000u, 0x00180000u, 0x00000001u, 0x40800000u, 0x01000010u, 0x00220000u
+        ];
 
         private static readonly uint[] Gb2312FrequentBits =
-        {
+        [
             0x008A0000u, 0x01010000u, 0x08000800u, 0x09204021u, 0x00200020u, 0x20002482u, 0x05C00000u, 0x04000213u,
             0x34200010u, 0x00004001u, 0x00008025u, 0x20008000u, 0x00000804u, 0x10000424u, 0x04028640u, 0x23A60141u,
             0x1100A000u, 0x48001000u, 0x08008004u, 0x000800C0u, 0x020A0800u, 0x01414020u, 0x01004084u, 0x20008000u,
@@ -1293,7 +1255,7 @@ namespace OpenccNetLibWasmDemo.helpers
             0x40042001u, 0x00202180u, 0x04140102u, 0x00410008u, 0x82800208u, 0x18189103u, 0x00001145u, 0x0008B41Au,
             0x40801080u, 0x00080010u, 0x00003010u, 0x00600140u, 0x01412020u, 0x20259000u, 0x81082013u, 0x50000208u,
             0x00088284u, 0x00400010u, 0x021A0912u, 0x00030004u, 0x00002288u, 0x04064000u, 0x08900000u, 0x248D4080u,
-            0x2212491Eu, 0x0001AA0Au, 0x0A440400u, 0x08402002u, 0x84412030u, 0x00000180u,
-        };
+            0x2212491Eu, 0x0001AA0Au, 0x0A440400u, 0x08402002u, 0x84412030u, 0x00000180u
+        ];
     }
 }
