@@ -215,6 +215,7 @@
 
 @code {
     private const long MaxFileBytes = 512L * 1024 * 1024;
+    private const int BinaryInteropThreshold = 2_000_000;
 
     private readonly string[] _configs =
         [.. Opencc.GetSupportedConfigs()];
@@ -567,7 +568,7 @@
             var normalized =
                 _cc.NormalizeCompatExtended(text);
 
-            await Js.InvokeVoidAsync("openccDemo.setInputText", normalized);
+            await SetInputTextAsync(normalized);
             ClearOpenedInputSource();
 
             // await Js.InvokeVoidAsync("openccDemo.focusInput");
@@ -600,9 +601,7 @@
             var deTofued =
                 _cc.DeTofu(text, DeTofuLevel.ExtB);
 
-            await Js.InvokeVoidAsync(
-                "openccDemo.setOutputText",
-                deTofued);
+            await SetOutputTextAsync(deTofued);
 
             await Js.InvokeVoidAsync("openccDemo.focusOutput");
 
@@ -685,9 +684,7 @@
             StateHasChanged();
             await Js.InvokeVoidAsync("openccDemo.nextFrame");
 
-            await Js.InvokeVoidAsync(
-                "openccDemo.setOutputText",
-                converted);
+            await SetOutputTextAsync(converted);
         }
         catch (Exception ex)
         {
@@ -749,7 +746,7 @@
                     _ => throw new NotSupportedException(format)
                 };
 
-                await Js.InvokeVoidAsync("openccDemo.setInputText", text, true);
+                await SetInputTextAsync(text, true);
                 ClearOpenedTextFile();
                 _displayOpenedFileName = file.Name;
                 await Js.InvokeVoidAsync("openccDemo.focusInput");
@@ -783,6 +780,22 @@
         }
     }
 
+    private ValueTask SetInputTextAsync(string text, bool fromFile = false)
+    {
+        if (text.Length < BinaryInteropThreshold)
+            return Js.InvokeVoidAsync("openccDemo.setInputText", text, fromFile);
+
+        return Js.InvokeVoidAsync("openccDemo.setInputEditorUtf8", Encoding.UTF8.GetBytes(text), fromFile);
+    }
+
+    private ValueTask SetOutputTextAsync(string text)
+    {
+        if (text.Length < BinaryInteropThreshold)
+            return Js.InvokeVoidAsync("openccDemo.setOutputText", text);
+
+        return Js.InvokeVoidAsync("openccDemo.setOutputEditorUtf8", Encoding.UTF8.GetBytes(text));
+    }
+
     private async Task OnEncodingChangedAsync(ChangeEventArgs e)
     {
         _textEncoding = e.Value?.ToString() ?? "utf-8";
@@ -802,7 +815,7 @@
             var text = encoding.GetString(_openedTextFileBytes);
 
             var fileName = _openedTextFileName;
-            await Js.InvokeVoidAsync("openccDemo.setInputText", text, true);
+            await SetInputTextAsync(text, true);
             _displayOpenedFileName = fileName;
 
             await Js.InvokeVoidAsync("openccDemo.focusInput");

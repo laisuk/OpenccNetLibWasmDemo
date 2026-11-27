@@ -1,4 +1,5 @@
 window.openccDemo = (() => {
+    const utf8Decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     let editorLeft = null;
     let editorRight = null;
     let preservedInputText = null;
@@ -190,6 +191,20 @@ window.openccDemo = (() => {
         });
     }
 
+    function setInputText(text, fromFile = false) {
+        // File workflows update their filename and retained bytes after this dispatch.
+        settingFileInput = fromFile;
+        try {
+            setEditorText(requireEditor(editorLeft, "Input editor"), text);
+        } finally {
+            settingFileInput = false;
+        }
+    }
+
+    function setOutputText(text) {
+        setEditorText(requireEditor(editorRight, "Output editor"), text, false);
+    }
+
     function countUnicodeCharacters(doc) {
         let count = 0;
 
@@ -247,14 +262,10 @@ window.openccDemo = (() => {
             return getEditorText(requireEditor(editorRight, "Output editor"));
         },
 
-        setInputText: function (text, fromFile = false) {
-            // File workflows update their filename and retained bytes after this dispatch.
-            settingFileInput = fromFile;
-            try {
-                setEditorText(requireEditor(editorLeft, "Input editor"), text);
-            } finally {
-                settingFileInput = false;
-            }
+        setInputText,
+
+        setInputEditorUtf8(bytes, fromFile = false) {
+            setInputText(utf8Decoder.decode(bytes), fromFile);
         },
 
         captureInputRevision: function () {
@@ -267,11 +278,10 @@ window.openccDemo = (() => {
             updateCharacterCount("inputCount", requireEditor(editorLeft, "Input editor").state.doc);
         },
 
-        setOutputText: function (text) {
-            setEditorText(
-                requireEditor(editorRight, "Output editor"),
-                text,
-                false);
+        setOutputText,
+
+        setOutputEditorUtf8(bytes) {
+            setOutputText(utf8Decoder.decode(bytes));
         },
 
         clearInput: function () {
