@@ -123,8 +123,7 @@ public static class OpenXmlHelper
             // Reset counters per part
             ctx.ResetCountersForPart();
 
-            var text = ExtractWordprocessingMlText(stream, ctx);
-            output.Append(text);
+            AppendWordprocessingMlText(stream, ctx, output);
 
             if (!EndsWithNewline(output))
                 output.AppendLine();
@@ -139,11 +138,11 @@ public static class OpenXmlHelper
 
     private static void Add(List<string> parts, string name) => parts.Add(name);
 
-    private static string ExtractWordprocessingMlText(Stream xmlStream, NumberingContext ctx)
+    private static void AppendWordprocessingMlText(Stream xmlStream, NumberingContext ctx, StringBuilder sb)
     {
         const string nsW = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-        var sb = new StringBuilder(64 * 1024);
+        var partStart = sb.Length;
 
         bool inTable = false, inRow = false, inCell = false;
         List<string>? currentRowCells = null;
@@ -313,7 +312,7 @@ public static class OpenXmlHelper
                     case "tbl":
                         if (inTable)
                         {
-                            if (!EndsWithNewline(sb)) sb.Append('\n');
+                            if (sb.Length > partStart && !EndsWithNewline(sb)) sb.Append('\n');
                             inTable = false;
                         }
 
@@ -331,8 +330,6 @@ public static class OpenXmlHelper
                 }
             }
         }
-
-        return sb.ToString();
 
         void EmitPrefixIfNeeded()
         {

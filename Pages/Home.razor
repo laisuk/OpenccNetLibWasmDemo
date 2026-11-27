@@ -956,18 +956,20 @@
     }
 
     private static async Task<byte[]> ReadAllBytesAsync(
-        IBrowserFile file)
+        IBrowserFile file, CancellationToken cancellationToken = default)
     {
-        await using var stream =
-            file.OpenReadStream(MaxFileBytes);
+        await using var stream = file.OpenReadStream(MaxFileBytes, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        using var memory = new MemoryStream(
-            file.Size <= int.MaxValue
-                ? (int)file.Size
-                : 0);
+        const int chunkSize = 128 * 1024;
+        var bytes = new byte[checked((int)file.Size)];
+        for (var offset = 0; offset < bytes.Length; offset += chunkSize)
+        {
+            var length = Math.Min(chunkSize, bytes.Length - offset);
+            await stream.ReadExactlyAsync(bytes.AsMemory(offset, length), cancellationToken);
+        }
 
-        await stream.CopyToAsync(memory);
-        return memory.ToArray();
+        return bytes;
     }
 
     private static string EncodingDisplayName(string name)
