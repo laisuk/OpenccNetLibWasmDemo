@@ -5,11 +5,10 @@ window.openccDemo = (() => {
     let preservedInputText = null;
     let preservedOutputText = null;
     let openedTextChangedCallback = null;
-    let addToHistoryAnnotation = null;
+    let createInputState;
     let replacementCharacterCount;
     let editorCharacterCount;
     let inputRevision = 0;
-    let settingFileInput = false;
 
     let preservedOfficeInputName = "";
     let preservedDownloadBlob = null;
@@ -31,7 +30,6 @@ window.openccDemo = (() => {
 
         return {
             EditorState: stateModule.EditorState,
-            Transaction: stateModule.Transaction,
             Annotation: stateModule.Annotation,
             StateField: stateModule.StateField,
             EditorView: viewModule.EditorView,
@@ -64,7 +62,6 @@ window.openccDemo = (() => {
 
         const {
             EditorState,
-            Transaction,
             Annotation,
             StateField,
             EditorView,
@@ -75,57 +72,30 @@ window.openccDemo = (() => {
             historyKeymap
         } = await ensureCodeMirror();
 
-        addToHistoryAnnotation = Transaction.addToHistory;
         replacementCharacterCount ??= Annotation.define();
         editorCharacterCount ??= createCharacterCountField(StateField);
 
-        function createEditor(
-            parent,
-            text,
-            readOnly,
-            onDocChanged = null,
-            countElementId = null
-        ) {
+        function createExtensions(readOnly, countElementId) {
             const extensions = [
                 lineNumbers(),
-                history(),
                 editorCharacterCount,
                 keymap.of([
                     ...defaultKeymap,
-                    ...historyKeymap
+                    ...(readOnly ? [] : historyKeymap)
                 ]),
                 EditorView.lineWrapping,
                 EditorView.editable.of(!readOnly),
-                EditorState.readOnly.of(readOnly)
+                EditorState.readOnly.of(readOnly),
+                EditorView.updateListener.of(update => {
+                    if (!update.docChanged) return;
+
+                    updateCharacterCount(countElementId, update.state.field(editorCharacterCount));
+                    if (!readOnly) recordInputChange(true);
+                })
             ];
 
-            if (onDocChanged || countElementId) {
-                extensions.push(
-                    EditorView.updateListener.of(update => {
-                        if (!update.docChanged) return;
-
-                        if (countElementId) {
-                            updateCharacterCount(countElementId, update.state.field(editorCharacterCount));
-                        }
-
-                        onDocChanged?.();
-                    })
-                );
-            }
-
-            const editor = new EditorView({
-                parent,
-                state: EditorState.create({
-                    doc: text ?? "",
-                    extensions
-                })
-            });
-
-            if (countElementId) {
-                updateCharacterCount(countElementId, editor.state.field(editorCharacterCount));
-            }
-
-            return editor;
+            if (!readOnly) extensions.push(history());
+            return extensions;
         }
 
         const leftHost = document.getElementById(leftId);
@@ -135,27 +105,22 @@ window.openccDemo = (() => {
             throw new Error("CodeMirror editor host element not found.");
         }
 
-        editorLeft = createEditor(
-            leftHost,
-            preservedInputText ?? initialText ?? "",
-            false,
-            () => {
-                inputRevision++;
-                if (!settingFileInput) {
-                    openedTextChangedCallback?.();
-                }
-            },
-            "inputCount"
-        );
+        const inputExtensions = createExtensions(false, "inputCount");
+        createInputState = doc => EditorState.create({doc, extensions: inputExtensions});
+        editorLeft = new EditorView({
+            parent: leftHost,
+            state: createInputState(preservedInputText ?? initialText ?? "")
+        });
+        updateCharacterCount("inputCount", editorLeft.state.field(editorCharacterCount));
 
-        editorRight = createEditor(
-            rightHost,
-            preservedOutputText ?? "",
-            true,
-            null,
-            "outputCount"
-        );
-
+        editorRight = new EditorView({
+            parent: rightHost,
+            state: EditorState.create({
+                doc: preservedOutputText ?? "",
+                extensions: createExtensions(true, "outputCount")
+            })
+        });
+        updateCharacterCount("outputCount", editorRight.state.field(editorCharacterCount));
     }
 
     function requireEditor(editor, name) {
@@ -170,7 +135,7 @@ window.openccDemo = (() => {
         return editor.state.doc.toString();
     }
 
-    function setEditorText(editor, text, addToHistory = true) {
+    function setEditorText(editor, text) {
         text ??= "";
         const doc = editor.state.toText(text);
         const count = countDocumentCodePoints(doc);
@@ -180,25 +145,39 @@ window.openccDemo = (() => {
                 to: editor.state.doc.length,
                 insert: doc
             },
-            annotations: [addToHistoryAnnotation.of(addToHistory), replacementCharacterCount.of(count)]
+            annotations: replacementCharacterCount.of(count)
         });
 
         // Status messages count raw CRLF as two characters, while CodeMirror uses one.
         return count + (text.length - doc.length);
     }
 
+    function recordInputChange(notifyOpenedTextChanged) {
+        inputRevision++;
+        if (notifyOpenedTextChanged) openedTextChangedCallback?.();
+    }
+
+    function resetInputDocument(text, notifyOpenedTextChanged) {
+        const editor = requireEditor(editorLeft, "Input editor");
+        text ??= "";
+        const state = createInputState(text);
+        editor.setState(state);
+
+        // setState does not run the document-change update listener.
+        const count = state.field(editorCharacterCount);
+        updateCharacterCount("inputCount", count);
+        recordInputChange(notifyOpenedTextChanged);
+        return count + (text.length - state.doc.length);
+    }
+
     function setInputText(text, fromFile = false) {
-        // File workflows update their filename and retained bytes after this dispatch.
-        settingFileInput = fromFile;
-        try {
-            return setEditorText(requireEditor(editorLeft, "Input editor"), text);
-        } finally {
-            settingFileInput = false;
-        }
+        // File workflows set their own metadata after replacement.
+        if (fromFile) return resetInputDocument(text, false);
+        return setEditorText(requireEditor(editorLeft, "Input editor"), text);
     }
 
     function setOutputText(text) {
-        return setEditorText(requireEditor(editorRight, "Output editor"), text, false);
+        return setEditorText(requireEditor(editorRight, "Output editor"), text);
     }
 
     function createCharacterCountField(StateField) {
@@ -332,7 +311,8 @@ window.openccDemo = (() => {
         },
 
         clearInput: function () {
-            setEditorText(requireEditor(editorLeft, "Input editor"), "");
+            const editor = requireEditor(editorLeft, "Input editor");
+            resetInputDocument("", editor.state.doc.length > 0);
         },
 
         resetTextFileInput: function () {
@@ -343,10 +323,7 @@ window.openccDemo = (() => {
         },
 
         clearOutput: function () {
-            setEditorText(
-                requireEditor(editorRight, "Output editor"),
-                "",
-                false);
+            setOutputText("");
         },
 
         clearPreservedEditorText: function () {
