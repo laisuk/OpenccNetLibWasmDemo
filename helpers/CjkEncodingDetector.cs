@@ -35,6 +35,8 @@
  * ***** END LICENSE BLOCK *****
  */
 
+using System.Text;
+
 namespace OpenccNetLibWasmDemo.helpers
 {
     /// <summary>
@@ -43,8 +45,8 @@ namespace OpenccNetLibWasmDemo.helpers
     /// </summary>
     /// <remarks>
     /// Detection order:
-    /// BOM -> ASCII -> strict UTF-8 -> BOM-less UTF-16 heuristic ->
-    /// Big5/GB18030/Shift-JIS statistical fallback -> Unknown.
+    /// UTF-32/UTF-8/UTF-16 BOM -> BOM-less UTF-16 heuristic ->
+    /// ASCII/strict UTF-8 -> Big5/GB18030/Shift-JIS statistical fallback -> Unknown.
     ///
     /// GB2312 and GBK are reported as GB18030 because GB18030 is the decoder
     /// superset used by the caller.
@@ -71,7 +73,11 @@ namespace OpenccNetLibWasmDemo.helpers
             Utf16BeBom,
             Big5,
             Gb18030,
-            ShiftJis
+            ShiftJis,
+
+            // Append to preserve existing enum values.
+            Utf32LeBom,
+            Utf32BeBom
         }
 
         public readonly struct Result(EncodingKind encoding, int bomSize, float confidence)
@@ -90,7 +96,8 @@ namespace OpenccNetLibWasmDemo.helpers
                     return Encoding switch
                     {
                         EncodingKind.Ascii or EncodingKind.Utf8 or EncodingKind.Utf8Bom or EncodingKind.Utf16Le
-                            or EncodingKind.Utf16LeBom or EncodingKind.Utf16Be or EncodingKind.Utf16BeBom => true,
+                            or EncodingKind.Utf16LeBom or EncodingKind.Utf16Be or EncodingKind.Utf16BeBom
+                            or EncodingKind.Utf32LeBom or EncodingKind.Utf32BeBom => true,
                         _ => false
                     };
                 }
@@ -123,7 +130,13 @@ namespace OpenccNetLibWasmDemo.helpers
             if (count == 0)
                 return Unknown();
 
-            // 1. BOM detection.
+            // 1. Longest BOMs first: UTF-32 LE starts with the UTF-16 LE BOM.
+            if (StartsWith(data, offset, count, 0xFF, 0xFE, 0x00, 0x00))
+                return new Result(EncodingKind.Utf32LeBom, 4, 1.0F);
+
+            if (StartsWith(data, offset, count, 0x00, 0x00, 0xFE, 0xFF))
+                return new Result(EncodingKind.Utf32BeBom, 4, 1.0F);
+
             if (StartsWith(data, offset, count, 0xEF, 0xBB, 0xBF))
                 return new Result(EncodingKind.Utf8Bom, 3, 1.0F);
 
@@ -133,20 +146,19 @@ namespace OpenccNetLibWasmDemo.helpers
             if (StartsWith(data, offset, count, 0xFE, 0xFF))
                 return new Result(EncodingKind.Utf16BeBom, 2, 1.0F);
 
-            // 2-3. Classify ASCII / strict UTF-8 in one full-range pass.
-            // UTF-8 remains an exact result: the entire requested range is validated.
-            var utf8Kind = ClassifyUtf8(data, offset, count);
-            if (utf8Kind != EncodingKind.Unknown)
-                return new Result(utf8Kind, 0, 1.0F);
-
-            // 4. UTF-16 without BOM.
+            // 2. BOM-less UTF-16 can look like valid ASCII/UTF-8 due to NUL bytes.
             if (LooksLikeUtf16Le(data, offset, count))
                 return new Result(EncodingKind.Utf16Le, 0, 0.90F);
 
             if (LooksLikeUtf16Be(data, offset, count))
                 return new Result(EncodingKind.Utf16Be, 0, 0.90F);
 
-            // 5. CJK legacy fallback.
+            // 3. Validate the complete byte range (not just the heuristic sample).
+            var utf8Kind = ClassifyUtf8(data, offset, count);
+            if (utf8Kind != EncodingKind.Unknown)
+                return new Result(utf8Kind, 0, 1.0F);
+
+            // 4. CJK legacy fallback.
             return DetectCjkLegacy(data, offset, count);
         }
 
@@ -161,6 +173,8 @@ namespace OpenccNetLibWasmDemo.helpers
                 EncodingKind.Utf16LeBom => "UTF-16 LE BOM",
                 EncodingKind.Utf16Be => "UTF-16 BE",
                 EncodingKind.Utf16BeBom => "UTF-16 BE BOM",
+                EncodingKind.Utf32LeBom => "UTF-32 LE BOM",
+                EncodingKind.Utf32BeBom => "UTF-32 BE BOM",
                 EncodingKind.Big5 => "Big5",
                 EncodingKind.Gb18030 => "GB18030",
                 EncodingKind.ShiftJis => "Shift-JIS",
@@ -190,6 +204,17 @@ namespace OpenccNetLibWasmDemo.helpers
                    data[offset] == b0 &&
                    data[offset + 1] == b1 &&
                    data[offset + 2] == b2;
+        }
+
+        private static bool StartsWith(
+            byte[] data, int offset, int count,
+            byte b0, byte b1, byte b2, byte b3)
+        {
+            return count >= 4 &&
+                   data[offset] == b0 &&
+                   data[offset + 1] == b1 &&
+                   data[offset + 2] == b2 &&
+                   data[offset + 3] == b3;
         }
 
         private static EncodingKind ClassifyUtf8(byte[] data, int offset, int count)
@@ -301,12 +326,6 @@ namespace OpenccNetLibWasmDemo.helpers
             return ascii ? EncodingKind.Ascii : EncodingKind.Utf8;
         }
 
-        private static bool IsValidUtf8(byte[] data, int offset, int count)
-        {
-            var kind = ClassifyUtf8(data, offset, count);
-            return kind is EncodingKind.Ascii or EncodingKind.Utf8;
-        }
-
         private static bool LooksLikeUtf16Le(byte[] data, int offset, int count)
         {
             return LooksLikeUtf16(data, offset, count, 1);
@@ -353,7 +372,8 @@ namespace OpenccNetLibWasmDemo.helpers
             {
                 new LegacyCandidate(EncodingKind.Big5, ProbeBig5(data, offset, sampleCount)),
                 new LegacyCandidate(EncodingKind.Gb18030, ProbeGb18030(data, offset, sampleCount)),
-                new LegacyCandidate(EncodingKind.ShiftJis, ProbeShiftJis(data, offset, sampleCount))
+                new LegacyCandidate(EncodingKind.ShiftJis,
+                    ProbeShiftJis(data, offset, sampleCount, sampleCount < count))
             };
 
             var best = candidates[0];
@@ -403,8 +423,9 @@ namespace OpenccNetLibWasmDemo.helpers
                 0.75F,
                 GetBig5Order);
 
-            FeedProber(data, offset, count, stateMachine, distribution);
-            return distribution.GetConfidence();
+            return FeedProber(data, offset, count, stateMachine, distribution)
+                ? distribution.GetConfidence()
+                : 0.01F;
         }
 
         private static float ProbeGb18030(byte[] data, int offset, int count)
@@ -421,11 +442,12 @@ namespace OpenccNetLibWasmDemo.helpers
                 0.90F,
                 GetGb2312Order);
 
-            FeedProber(data, offset, count, stateMachine, distribution);
-            return distribution.GetConfidence();
+            return FeedProber(data, offset, count, stateMachine, distribution)
+                ? distribution.GetConfidence()
+                : 0.01F;
         }
 
-        private static float ProbeShiftJis(byte[] data, int offset, int count)
+        private static float ProbeShiftJis(byte[] data, int offset, int count, bool sampleClipped)
         {
             var stateMachine = new CodingStateMachine(
                 ShiftJisClassTable,
@@ -441,10 +463,33 @@ namespace OpenccNetLibWasmDemo.helpers
 
             var context = new JapaneseContextAnalysis();
             var end = offset + count;
+            var state = StateStart;
 
             for (var i = offset; i < end; i++)
             {
-                var state = stateMachine.NextState(data[i]);
+                var value = data[i];
+                if (state == StateStart && value is (0x87 or 0xED or 0xEE or >= 0xF0 and <= 0xFC))
+                {
+                    if (i + 1 == end)
+                    {
+                        // A lead at the sample limit may have its trail outside the sample.
+                        if (!sampleClipped)
+                            return 0.01F;
+                        break;
+                    }
+
+                    if (!Cp932Extensions.IsAssigned(value, data[i + 1]))
+                        return 0.01F;
+
+                    context.HandleNonHiragana();
+                    i++;
+                    continue;
+                }
+
+                state = stateMachine.NextState(value);
+
+                if (state == StateError)
+                    return 0.01F;
 
                 if (state == StateItsMe)
                     break;
@@ -469,10 +514,63 @@ namespace OpenccNetLibWasmDemo.helpers
                 }
             }
 
+            if (state != StateStart && state != StateItsMe && !sampleClipped)
+                return 0.01F;
+
             return Math.Max(context.GetConfidence(), distribution.GetConfidence());
         }
 
-        private static void FeedProber(
+        private static class Cp932Extensions
+        {
+            private static readonly Encoding StrictWithMarker = CodePagesEncodingProvider.Instance.GetEncoding(
+                932, EncoderFallback.ExceptionFallback, new DecoderReplacementFallback("\uFFFD"))!;
+
+            public static bool IsAssigned(byte lead, byte trail)
+            {
+                if (trail is < 0x40 or 0x7F or > 0xFC)
+                    return false;
+
+                if (lead is 0xED or 0xEE)
+                    return NecAliases.Assigned[(lead - 0xED) * 256 + trail];
+
+                Span<byte> pair = stackalloc byte[] { lead, trail };
+                Span<char> decoded = stackalloc char[1];
+                return StrictWithMarker.GetChars(pair, decoded) == 1 && decoded[0] != '\uFFFD';
+            }
+
+            private static class NecAliases
+            {
+                public static readonly bool[] Assigned = BuildAssigned();
+
+                private static bool[] BuildAssigned()
+                {
+                    // .NET keeps these aliases in its best-fit table. Cache the
+                    // result so the decoder's fallback buffer is only used here.
+                    // Unassigned pairs return U+30FB, whose assigned pair is 81 45.
+                    var encoding = CodePagesEncodingProvider.Instance.GetEncoding(932)!;
+                    var assigned = new bool[2 * 256];
+                    Span<byte> pair = stackalloc byte[2];
+                    Span<char> decoded = stackalloc char[1];
+                    for (var lead = 0xED; lead <= 0xEE; lead++)
+                    {
+                        pair[0] = (byte)lead;
+                        for (var trail = 0x40; trail <= 0xFC; trail++)
+                        {
+                            if (trail == 0x7F)
+                                continue;
+
+                            pair[1] = (byte)trail;
+                            assigned[(lead - 0xED) * 256 + trail] =
+                                encoding.GetChars(pair, decoded) == 1 && decoded[0] != '\u30FB';
+                        }
+                    }
+
+                    return assigned;
+                }
+            }
+        }
+
+        private static bool FeedProber(
             byte[] data,
             int offset,
             int count,
@@ -485,6 +583,9 @@ namespace OpenccNetLibWasmDemo.helpers
             {
                 var state = stateMachine.NextState(data[i]);
 
+                if (state == StateError)
+                    return false;
+
                 if (state == StateItsMe)
                     break;
 
@@ -496,30 +597,44 @@ namespace OpenccNetLibWasmDemo.helpers
                 if (charLen == 2 && i > offset)
                     distribution.HandleOneChar(data[i - 1], data[i]);
             }
+
+            return true;
         }
 
         private delegate int OrderGetter(byte first, byte second);
 
-        private sealed class DistributionAnalysis(
-            uint[] frequentBits,
-            int tableSize,
-            float typicalDistributionRatio,
-            OrderGetter getOrder)
+        private sealed class DistributionAnalysis
         {
             private const int MinimumDataThreshold = 4;
+            private readonly uint[] _frequentBits;
+            private readonly int _tableSize;
+            private readonly float _typicalDistributionRatio;
+            private readonly OrderGetter _getOrder;
 
             private int _totalChars;
             private int _freqChars;
 
+            public DistributionAnalysis(
+                uint[] frequentBits,
+                int tableSize,
+                float typicalDistributionRatio,
+                OrderGetter getOrder)
+            {
+                _frequentBits = frequentBits;
+                _tableSize = tableSize;
+                _typicalDistributionRatio = typicalDistributionRatio;
+                _getOrder = getOrder;
+            }
+
             public void HandleOneChar(byte first, byte second)
             {
-                var order = getOrder(first, second);
+                var order = _getOrder(first, second);
                 if (order < 0)
                     return;
 
                 _totalChars++;
 
-                if (order < tableSize && IsFrequent(frequentBits, order))
+                if (order < _tableSize && IsFrequent(_frequentBits, order))
                     _freqChars++;
             }
 
@@ -531,7 +646,7 @@ namespace OpenccNetLibWasmDemo.helpers
                 if (_totalChars == _freqChars) return 0.99F;
                 var ratio =
                     _freqChars /
-                    ((_totalChars - _freqChars) * typicalDistributionRatio);
+                    ((_totalChars - _freqChars) * _typicalDistributionRatio);
 
                 return ratio < 0.99F ? ratio : 0.99F;
             }
@@ -580,25 +695,38 @@ namespace OpenccNetLibWasmDemo.helpers
             }
         }
 
-        private sealed class CodingStateMachine(
-            byte[] classTable,
-            int classFactor,
-            byte[] stateTable,
-            byte[] charLenTable)
+        private sealed class CodingStateMachine
         {
+            private readonly byte[] _classTable;
+            private readonly int _classFactor;
+            private readonly byte[] _stateTable;
+            private readonly byte[] _charLenTable;
+
             private int _currentState = StateStart;
+
+            public CodingStateMachine(
+                byte[] classTable,
+                int classFactor,
+                byte[] stateTable,
+                byte[] charLenTable)
+            {
+                _classTable = classTable;
+                _classFactor = classFactor;
+                _stateTable = stateTable;
+                _charLenTable = charLenTable;
+            }
 
             public int CurrentCharLen { get; private set; }
 
             public int NextState(byte value)
             {
-                int byteClass = classTable[value];
+                int byteClass = _classTable[value];
 
                 if (_currentState == StateStart)
-                    CurrentCharLen = charLenTable[byteClass];
+                    CurrentCharLen = _charLenTable[byteClass];
 
                 _currentState =
-                    stateTable[_currentState * classFactor + byteClass];
+                    _stateTable[_currentState * _classFactor + byteClass];
 
                 return _currentState;
             }

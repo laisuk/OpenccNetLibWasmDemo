@@ -98,14 +98,16 @@
     <label for="textEncoding">Encoding:</label>
     <select id="textEncoding"
             value="@_textEncoding"
-            disabled="@InputOperationBusy"
+            disabled="@_inputOperationBusy"
             @onchange="e => RunInputOperationAsync(() => OnEncodingChangedAsync(e))">
         <option value="utf-8">UTF-8</option>
         <option value="utf-16le">UTF-16 LE</option>
         <option value="utf-16be">UTF-16 BE</option>
+        <option value="utf-32le">UTF-32 LE</option>
+        <option value="utf-32be">UTF-32 BE</option>
         <option value="gb18030">GB18030 / GBK</option>
         <option value="big5">Big5</option>
-        <option value="shift_jis">Shift-JIS</option>
+        <option value="shift_jis">Shift-JIS / CP932</option>
     </select>
 
     <button class="btn btn-primary" @onclick="ConvertTextAsync">Convert →</button>
@@ -1003,9 +1005,11 @@
             "utf-8" => "UTF-8",
             "utf-16le" => "UTF-16 LE",
             "utf-16be" => "UTF-16 BE",
+            "utf-32le" => "UTF-32 LE",
+            "utf-32be" => "UTF-32 BE",
             "gb18030" => "GB18030 / GBK",
             "big5" => "Big5",
-            "shift_jis" => "Shift-JIS",
+            "shift_jis" => "Shift-JIS / CP932",
             _ => name
         };
     }

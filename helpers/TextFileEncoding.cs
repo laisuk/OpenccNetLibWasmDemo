@@ -10,7 +10,8 @@ public static class TextFileEncoding
         var result = CjkEncodingDetector.Detect(bytes);
 
         if (!result.Detected)
-            throw new InvalidOperationException("Unable to detect text encoding. Disable auto-detection and select an encoding manually.");
+            throw new InvalidOperationException(
+                "Unable to detect text encoding. Disable auto-detection and select an encoding manually.");
 
         return result.Encoding switch
         {
@@ -21,6 +22,12 @@ public static class TextFileEncoding
             CjkEncodingDetector.EncodingKind.Utf16Be or
                 CjkEncodingDetector.EncodingKind.Utf16BeBom
                 => "utf-16be",
+
+            CjkEncodingDetector.EncodingKind.Utf32LeBom
+                => "utf-32le",
+
+            CjkEncodingDetector.EncodingKind.Utf32BeBom
+                => "utf-32be",
 
             CjkEncodingDetector.EncodingKind.Big5
                 => "big5",
@@ -43,9 +50,14 @@ public static class TextFileEncoding
             "utf-8" => new UTF8Encoding(false, true),
             "utf-16le" => new UnicodeEncoding(false, false, true),
             "utf-16be" => new UnicodeEncoding(true, false, true),
-            "gb18030" => Encoding.GetEncoding("GB18030", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
-            "big5" => Encoding.GetEncoding("Big5", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
-            "shift_jis" => Encoding.GetEncoding("shift_jis", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback),
+            "utf-32le" => new UTF32Encoding(false, false, true),
+            "utf-32be" => new UTF32Encoding(true, false, true),
+            "gb18030" => Encoding.GetEncoding("GB18030", EncoderFallback.ExceptionFallback,
+                DecoderFallback.ExceptionFallback),
+            "big5" => Encoding.GetEncoding("Big5", EncoderFallback.ExceptionFallback,
+                DecoderFallback.ExceptionFallback),
+            "shift_jis" => Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback,
+                DecoderFallback.ExceptionFallback),
             _ => throw new ArgumentException(
                 $"Unsupported encoding: {name}")
         };
