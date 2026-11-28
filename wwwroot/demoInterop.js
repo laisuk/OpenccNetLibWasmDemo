@@ -5,6 +5,7 @@ window.openccDemo = (() => {
     let preservedInputText = null;
     let preservedOutputText = null;
     let openedTextChangedCallback = null;
+    let hasOpenedInputSource = false;
     let createInputState;
     let replacementCharacterCount;
     let editorCharacterCount;
@@ -90,7 +91,7 @@ window.openccDemo = (() => {
                     if (!update.docChanged) return;
 
                     updateCharacterCount(countElementId, update.state.field(editorCharacterCount));
-                    if (!readOnly) recordInputChange(true);
+                    if (!readOnly) recordInputEdit();
                 })
             ];
 
@@ -107,20 +108,27 @@ window.openccDemo = (() => {
 
         const inputExtensions = createExtensions(false, "inputCount");
         createInputState = doc => EditorState.create({doc, extensions: inputExtensions});
-        editorLeft = new EditorView({
+        const left = new EditorView({
             parent: leftHost,
             state: createInputState(preservedInputText ?? initialText ?? "")
         });
+        try {
+            editorRight = new EditorView({
+                parent: rightHost,
+                state: EditorState.create({
+                    doc: preservedOutputText ?? "",
+                    extensions: createExtensions(true, "outputCount")
+                })
+            });
+        } catch (error) {
+            left.destroy();
+            throw error;
+        }
+        editorLeft = left;
         updateCharacterCount("inputCount", editorLeft.state.field(editorCharacterCount));
-
-        editorRight = new EditorView({
-            parent: rightHost,
-            state: EditorState.create({
-                doc: preservedOutputText ?? "",
-                extensions: createExtensions(true, "outputCount")
-            })
-        });
         updateCharacterCount("outputCount", editorRight.state.field(editorCharacterCount));
+        preservedInputText = null;
+        preservedOutputText = null;
     }
 
     function requireEditor(editor, name) {
@@ -152,12 +160,15 @@ window.openccDemo = (() => {
         return count + (text.length - doc.length);
     }
 
-    function recordInputChange(notifyOpenedTextChanged) {
+    function recordInputEdit() {
         inputRevision++;
-        if (notifyOpenedTextChanged) openedTextChangedCallback?.();
+        if (!hasOpenedInputSource) return;
+
+        hasOpenedInputSource = false;
+        openedTextChangedCallback?.();
     }
 
-    function resetInputDocument(text, notifyOpenedTextChanged) {
+    function resetInputDocument(text, fromFile) {
         const editor = requireEditor(editorLeft, "Input editor");
         text ??= "";
         const state = createInputState(text);
@@ -166,14 +177,24 @@ window.openccDemo = (() => {
         // setState does not run the document-change update listener.
         const count = state.field(editorCharacterCount);
         updateCharacterCount("inputCount", count);
-        recordInputChange(notifyOpenedTextChanged);
+        inputRevision++;
+        hasOpenedInputSource = fromFile;
         return count + (text.length - state.doc.length);
     }
 
     function setInputText(text, fromFile = false) {
-        // File workflows set their own metadata after replacement.
-        if (fromFile) return resetInputDocument(text, false);
-        return setEditorText(requireEditor(editorLeft, "Input editor"), text);
+        if (fromFile) return resetInputDocument(text, true);
+
+        const editor = requireEditor(editorLeft, "Input editor");
+        // The .NET caller clears its metadata after paste or normalization.
+        const hadSource = hasOpenedInputSource;
+        hasOpenedInputSource = false;
+        try {
+            return setEditorText(editor, text);
+        } catch (error) {
+            hasOpenedInputSource = hadSource;
+            throw error;
+        }
     }
 
     function setOutputText(text) {
@@ -245,6 +266,11 @@ window.openccDemo = (() => {
         }
     }
 
+    function resetTextFileInput() {
+        const input = document.getElementById("text-file-input");
+        if (input) input.value = "";
+    }
+
     return {
         insertDictionaryTab(id) {
             const textarea = document.getElementById(id);
@@ -259,18 +285,20 @@ window.openccDemo = (() => {
         initializeEditors,
 
         setInputChangedCallback: function (dotNetRef, methodName) {
-            if (!dotNetRef || !methodName) {
-                openedTextChangedCallback = null;
-                return;
-            }
-
+            hasOpenedInputSource = false;
             openedTextChangedCallback = () => {
-                void dotNetRef.invokeMethodAsync(methodName);
+                // Synchronous WASM interop ties invalidation to this edit.
+                dotNetRef.invokeMethod(methodName);
             };
         },
 
         clearInputChangedCallback: function () {
             openedTextChangedCallback = null;
+            hasOpenedInputSource = false;
+        },
+
+        setHasOpenedInputSource: function (hasSource) {
+            hasOpenedInputSource = hasSource;
         },
 
         getInputText: function () {
@@ -298,12 +326,6 @@ window.openccDemo = (() => {
             return () => editor === editorLeft && editor.dom.isConnected && revision === inputRevision;
         },
 
-        refreshInputCount: function () {
-            const count = requireEditor(editorLeft, "Input editor").state.field(editorCharacterCount);
-            updateCharacterCount("inputCount", count);
-            return count;
-        },
-
         setOutputText,
 
         setOutputEditorUtf8(bytes) {
@@ -311,28 +333,12 @@ window.openccDemo = (() => {
         },
 
         clearInput: function () {
-            const editor = requireEditor(editorLeft, "Input editor");
-            resetInputDocument("", editor.state.doc.length > 0);
-        },
-
-        resetTextFileInput: function () {
-            const input = document.getElementById("text-file-input");
-            if (input) {
-                input.value = "";
-            }
+            resetInputDocument("", false);
+            resetTextFileInput();
         },
 
         clearOutput: function () {
             setOutputText("");
-        },
-
-        clearPreservedEditorText: function () {
-            preservedInputText = null;
-            preservedOutputText = null;
-        },
-
-        focusInput: function () {
-            requireEditor(editorLeft, "Input editor").focus();
         },
 
         focusOutput: function () {
@@ -340,8 +346,14 @@ window.openccDemo = (() => {
         },
 
         pasteToInput: async function () {
+            const editor = requireEditor(editorLeft, "Input editor");
+            const callback = openedTextChangedCallback;
             const text = await navigator.clipboard.readText();
-            setEditorText(requireEditor(editorLeft, "Input editor"), text);
+            if (editor !== editorLeft || !editor.dom.isConnected || callback !== openedTextChangedCallback) {
+                return;
+            }
+            setInputText(text);
+            resetTextFileInput();
         },
 
         copyOutput: async function () {

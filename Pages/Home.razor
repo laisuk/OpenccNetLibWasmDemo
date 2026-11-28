@@ -367,7 +367,10 @@
             "editor-right",
             "汉字转换测试");
 
-        await Js.InvokeVoidAsync(
+        if (_disposed)
+            return;
+
+        ((IJSInProcessRuntime)Js).InvokeVoid(
             "openccDemo.setInputChangedCallback",
             _selfReference,
             nameof(OnCodeMirrorInputChanged));
@@ -490,14 +493,15 @@
     }
 
     [JSInvokable]
-    public Task OnCodeMirrorInputChanged()
+    public void OnCodeMirrorInputChanged()
     {
+        if (_disposed)
+            return;
+
         var hadDisplayedFile = _displayOpenedFileName is not null;
         ClearOpenedInputSource();
         if (hadDisplayedFile)
             StateHasChanged();
-
-        return Task.CompletedTask;
     }
 
     private void OnConfigChanged(ChangeEventArgs e)
@@ -527,7 +531,6 @@
         {
             await Js.InvokeVoidAsync("openccDemo.pasteToInput");
             ClearOpenedInputSource();
-            await Js.InvokeVoidAsync("openccDemo.resetTextFileInput");
             _textEncoding = "utf-8";
             _status = "Pasted clipboard text into input.";
         }
@@ -565,6 +568,9 @@
             var text =
                 await Js.InvokeAsync<string>("openccDemo.getInputText");
 
+            if (_disposed)
+                return;
+
             if (string.IsNullOrEmpty(text))
             {
                 _status = "Normalize: input text is empty.";
@@ -574,10 +580,8 @@
             var normalized =
                 _cc.NormalizeCompatExtended(text);
 
-            await SetInputTextAsync(normalized);
+            SetInputText(normalized);
             ClearOpenedInputSource();
-
-            // await Js.InvokeVoidAsync("openccDemo.focusInput");
 
             _status =
                 "Input normalized with extended Unicode compatibility normalization.";
@@ -627,9 +631,6 @@
 
         await Js.InvokeVoidAsync("openccDemo.clearInput");
         ClearOpenedInputSource();
-        await Js.InvokeVoidAsync("openccDemo.resetTextFileInput");
-        // await Js.InvokeVoidAsync("openccDemo.focusInput");
-
         _textEncoding = "utf-8";
         _status = "Input cleared.";
     }
@@ -741,6 +742,9 @@
             if (format is "docx" or "odt" or "epub")
             {
                 var bytes = await ReadAllBytesAsync(file);
+                if (_disposed)
+                    return;
+
                 var text = format switch
                 {
                     "docx" => OpenXmlHelper.ExtractDocxAllText(bytes),
@@ -749,10 +753,9 @@
                     _ => throw new NotSupportedException(format)
                 };
 
-                var characterCount = await SetInputTextAsync(text, true);
+                var characterCount = SetInputText(text, true);
                 ClearOpenedTextFile();
                 _displayOpenedFileName = file.Name;
-                await Js.InvokeVoidAsync("openccDemo.focusInput");
 
                 _status = $"Extracted {file.Name} ({characterCount:N0} characters).";
                 return;
@@ -761,34 +764,50 @@
             if (format is not ("txt" or "md"))
                 throw new NotSupportedException($"Unsupported file format: {format}");
 
+            var textBytes = await ReadAllBytesAsync(file);
+            if (_disposed)
+                return;
+
             _openedTextFileName = file.Name;
-            _openedTextFileBytes = await ReadAllBytesAsync(file);
+            _openedTextFileBytes = textBytes;
 
             try
             {
-                _textEncoding = TextFileEncoding.Detect(_openedTextFileBytes);
+                _textEncoding = TextFileEncoding.Detect(textBytes);
             }
             catch (InvalidOperationException)
             {
+                SetHasOpenedInputSource(true);
                 _status = "Unable to detect text encoding. Select an encoding manually to decode the opened file.";
                 return;
             }
 
-            await RefreshOpenedTextFileAsync();
+            RefreshOpenedTextFile(openingFile: true);
         }
         catch (Exception ex)
         {
+            if (_disposed)
+                return;
+
+            var hadOnlyRetainedBytes = _openedTextFileBytes is not null && _displayOpenedFileName is null;
             ClearOpenedTextFile();
+            if (hadOnlyRetainedBytes)
+                SetHasOpenedInputSource(false);
             _status = $"Failed to open file: {ex.Message}";
         }
     }
 
-    private ValueTask<int> SetInputTextAsync(string text, bool fromFile = false)
-    {
-        if (text.Length < BinaryInteropThreshold)
-            return Js.InvokeAsync<int>("openccDemo.setInputText", text, fromFile);
+    private void SetHasOpenedInputSource(bool hasSource) =>
+        ((IJSInProcessRuntime)Js).InvokeVoid("openccDemo.setHasOpenedInputSource", hasSource);
 
-        return Js.InvokeAsync<int>("openccDemo.setInputEditorUtf8", Encoding.UTF8.GetBytes(text), fromFile);
+    private int SetInputText(string text, bool fromFile = false)
+    {
+        // Keep the editor replacement and its source metadata in the same WASM turn.
+        var js = (IJSInProcessRuntime)Js;
+        if (text.Length < BinaryInteropThreshold)
+            return js.Invoke<int>("openccDemo.setInputText", text, fromFile);
+
+        return js.Invoke<int>("openccDemo.setInputEditorUtf8", Encoding.UTF8.GetBytes(text), fromFile);
     }
 
     private ValueTask<int> SetOutputTextAsync(string text)
@@ -799,15 +818,17 @@
         return Js.InvokeAsync<int>("openccDemo.setOutputEditorUtf8", Encoding.UTF8.GetBytes(text));
     }
 
-    private async Task OnEncodingChangedAsync(ChangeEventArgs e)
+    private Task OnEncodingChangedAsync(ChangeEventArgs e)
     {
         _textEncoding = e.Value?.ToString() ?? "utf-8";
 
         if (_openedTextFileBytes is not null)
-            await RefreshOpenedTextFileAsync();
+            RefreshOpenedTextFile();
+
+        return Task.CompletedTask;
     }
 
-    private async Task RefreshOpenedTextFileAsync()
+    private void RefreshOpenedTextFile(bool openingFile = false)
     {
         if (_openedTextFileBytes is null || !_editorsReady)
             return;
@@ -818,10 +839,8 @@
             var text = encoding.GetString(_openedTextFileBytes);
 
             var fileName = _openedTextFileName;
-            var characterCount = await SetInputTextAsync(text, true);
+            var characterCount = SetInputText(text, true);
             _displayOpenedFileName = fileName;
-
-            await Js.InvokeVoidAsync("openccDemo.focusInput");
 
             _status =
                 $"Opened {fileName} as {EncodingDisplayName(_textEncoding)} " +
@@ -829,6 +848,8 @@
         }
         catch (Exception ex)
         {
+            if (openingFile)
+                SetHasOpenedInputSource(true);
             _status =
                 $"Failed to decode file as {_textEncoding}: {ex.Message}";
         }
@@ -1060,6 +1081,15 @@
         _disposed = true;
         try
         {
+            ((IJSInProcessRuntime)Js).InvokeVoid("openccDemo.clearInputChangedCallback");
+        }
+        catch
+        {
+            // JS runtime may already be unavailable during shutdown.
+        }
+
+        try
+        {
             if (_pdfSession is not null)
             {
                 await _pdfSession.InvokeVoidAsync("dispose");
@@ -1068,9 +1098,6 @@
 
             if (_pdfModule is not null)
                 await _pdfModule.DisposeAsync();
-
-            await Js.InvokeVoidAsync(
-                "openccDemo.clearInputChangedCallback");
         }
         catch
         {

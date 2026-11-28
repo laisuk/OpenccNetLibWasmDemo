@@ -158,8 +158,6 @@ export function initialize(dotNet, maxFileBytes) {
             } else if (inputIsCurrent()) {
                 window.openccDemo.setInputText(text, true);
                 openedFileName = file.name;
-                window.openccDemo.refreshInputCount();
-                window.openccDemo.focusInput();
                 status = `PDF extraction completed for ${file.name}.`;
             } else {
                 status = "PDF extraction discarded because the input editor changed.";
@@ -173,7 +171,8 @@ export function initialize(dotNet, maxFileBytes) {
             progress.hide();
             try {
                 if (started && !disposed) {
-                    await dotNet.invokeMethodAsync("EndPdfExtraction", status, openedFileName);
+                    // Commit the file metadata in the same turn as the editor replacement.
+                    dotNet.invokeMethod("EndPdfExtraction", status, openedFileName);
                 }
             } finally {
                 operation = active = null;
