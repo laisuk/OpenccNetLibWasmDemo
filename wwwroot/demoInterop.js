@@ -1,11 +1,13 @@
 window.openccDemo = (() => {
-    const utf8Decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+    const utf8Decoder = new TextDecoder("utf-8", {ignoreBOM: true});
     let editorLeft = null;
     let editorRight = null;
     let preservedInputText = null;
     let preservedOutputText = null;
     let openedTextChangedCallback = null;
     let addToHistoryAnnotation = null;
+    let replacementCharacterCount;
+    let editorCharacterCount;
     let inputRevision = 0;
     let settingFileInput = false;
 
@@ -30,6 +32,8 @@ window.openccDemo = (() => {
         return {
             EditorState: stateModule.EditorState,
             Transaction: stateModule.Transaction,
+            Annotation: stateModule.Annotation,
+            StateField: stateModule.StateField,
             EditorView: viewModule.EditorView,
             keymap: viewModule.keymap,
             lineNumbers: viewModule.lineNumbers,
@@ -61,6 +65,8 @@ window.openccDemo = (() => {
         const {
             EditorState,
             Transaction,
+            Annotation,
+            StateField,
             EditorView,
             keymap,
             lineNumbers,
@@ -70,20 +76,20 @@ window.openccDemo = (() => {
         } = await ensureCodeMirror();
 
         addToHistoryAnnotation = Transaction.addToHistory;
+        replacementCharacterCount ??= Annotation.define();
+        editorCharacterCount ??= createCharacterCountField(StateField);
 
         function createEditor(
             parent,
             text,
             readOnly,
             onDocChanged = null,
-            countElementId = null,
-            debounceMs = 0
+            countElementId = null
         ) {
-            let countTimer = null;
-
             const extensions = [
                 lineNumbers(),
                 history(),
+                editorCharacterCount,
                 keymap.of([
                     ...defaultKeymap,
                     ...historyKeymap
@@ -99,22 +105,7 @@ window.openccDemo = (() => {
                         if (!update.docChanged) return;
 
                         if (countElementId) {
-                            const refreshCount = () => {
-                                updateCharacterCount(
-                                    countElementId,
-                                    update.view.state.doc
-                                );
-                            };
-
-                            if (debounceMs > 0) {
-                                clearTimeout(countTimer);
-                                countTimer = setTimeout(
-                                    refreshCount,
-                                    debounceMs
-                                );
-                            } else {
-                                refreshCount();
-                            }
+                            updateCharacterCount(countElementId, update.state.field(editorCharacterCount));
                         }
 
                         onDocChanged?.();
@@ -131,7 +122,7 @@ window.openccDemo = (() => {
             });
 
             if (countElementId) {
-                updateCharacterCount(countElementId, editor.state.doc);
+                updateCharacterCount(countElementId, editor.state.field(editorCharacterCount));
             }
 
             return editor;
@@ -154,8 +145,7 @@ window.openccDemo = (() => {
                     openedTextChangedCallback?.();
                 }
             },
-            "inputCount",
-            150
+            "inputCount"
         );
 
         editorRight = createEditor(
@@ -181,49 +171,99 @@ window.openccDemo = (() => {
     }
 
     function setEditorText(editor, text, addToHistory = true) {
+        text ??= "";
+        const doc = editor.state.toText(text);
+        const count = countDocumentCodePoints(doc);
         editor.dispatch({
             changes: {
                 from: 0,
                 to: editor.state.doc.length,
-                insert: text ?? ""
+                insert: doc
             },
-            annotations: addToHistoryAnnotation.of(addToHistory)
+            annotations: [addToHistoryAnnotation.of(addToHistory), replacementCharacterCount.of(count)]
         });
+
+        // Status messages count raw CRLF as two characters, while CodeMirror uses one.
+        return count + (text.length - doc.length);
     }
 
     function setInputText(text, fromFile = false) {
         // File workflows update their filename and retained bytes after this dispatch.
         settingFileInput = fromFile;
         try {
-            setEditorText(requireEditor(editorLeft, "Input editor"), text);
+            return setEditorText(requireEditor(editorLeft, "Input editor"), text);
         } finally {
             settingFileInput = false;
         }
     }
 
     function setOutputText(text) {
-        setEditorText(requireEditor(editorRight, "Output editor"), text, false);
+        return setEditorText(requireEditor(editorRight, "Output editor"), text, false);
     }
 
-    function countUnicodeCharacters(doc) {
-        let count = 0;
+    function createCharacterCountField(StateField) {
+        return StateField.define({
+            create(state) {
+                return countDocumentCodePoints(state.doc);
+            },
+            update(count, update) {
+                if (!update.docChanged) return count;
 
-        for (const line of doc.iterLines()) {
-            for (const _ of line) {
-                count++;
+                const oldDoc = update.startState.doc;
+                const newDoc = update.newDoc;
+                update.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+                    if (fromA === 0 && toA === oldDoc.length) {
+                        count = update.annotation(replacementCharacterCount) ??
+                            countDocumentCodePoints(inserted);
+                        return;
+                    }
+
+                    // Range counts omit pairs that cross an edit boundary.
+                    count += countDocumentCodePoints(inserted) -
+                        countDocumentCodePoints(oldDoc, fromA, toA) +
+                        countBoundaryPairs(oldDoc, fromA, toA) -
+                        countBoundaryPairs(newDoc, fromB, toB);
+                });
+                return count;
             }
-            count++; // Line separator
-        }
-
-        return count > 0 ? count - 1 : 0;
+        });
     }
 
-    function updateCharacterCount(elementId, doc) {
-        const element = document.getElementById(elementId);
-        if (!element) return;
+    function isSurrogatePair(first, second) {
+        return first >= 0xD800 && first <= 0xDBFF && second >= 0xDC00 && second <= 0xDFFF;
+    }
 
-        const count = countUnicodeCharacters(doc);
-        element.textContent = `(${count.toLocaleString()} characters)`;
+    function countDocumentCodePoints(doc, from = 0, to = doc.length) {
+        let count = to - from;
+        let previous = -1;
+        const cursor = doc.iterRange(from, to);
+        while (!cursor.next().done) {
+            const chunk = cursor.value;
+            for (let i = 0; i < chunk.length; i++) {
+                const current = chunk.charCodeAt(i);
+                if (isSurrogatePair(previous, current)) count--;
+                previous = current;
+            }
+        }
+        return count;
+    }
+
+    function countBoundaryPairs(doc, from, to) {
+        // An empty range has one boundary. A nonempty range has two.
+        return pairAcross(from) + (from === to ? 0 : pairAcross(to));
+
+        function pairAcross(pos) {
+            if (pos === 0 || pos === doc.length) return 0;
+            const pair = doc.sliceString(pos - 1, pos + 1);
+            return Number(isSurrogatePair(pair.charCodeAt(0), pair.charCodeAt(1)));
+        }
+    }
+
+    function updateCharacterCount(elementId, count) {
+        const element = document.getElementById(elementId);
+        if (element) {
+            element.textContent = `(${count.toLocaleString()} characters)`;
+        }
     }
 
     return {
@@ -258,6 +298,11 @@ window.openccDemo = (() => {
             return getEditorText(requireEditor(editorLeft, "Input editor"));
         },
 
+        getInputSnapshot() {
+            const state = requireEditor(editorLeft, "Input editor").state;
+            return {text: state.doc.toString(), characterCount: state.field(editorCharacterCount)};
+        },
+
         getOutputText: function () {
             return getEditorText(requireEditor(editorRight, "Output editor"));
         },
@@ -265,7 +310,7 @@ window.openccDemo = (() => {
         setInputText,
 
         setInputEditorUtf8(bytes, fromFile = false) {
-            setInputText(utf8Decoder.decode(bytes), fromFile);
+            return setInputText(utf8Decoder.decode(bytes), fromFile);
         },
 
         captureInputRevision: function () {
@@ -275,13 +320,15 @@ window.openccDemo = (() => {
         },
 
         refreshInputCount: function () {
-            updateCharacterCount("inputCount", requireEditor(editorLeft, "Input editor").state.doc);
+            const count = requireEditor(editorLeft, "Input editor").state.field(editorCharacterCount);
+            updateCharacterCount("inputCount", count);
+            return count;
         },
 
         setOutputText,
 
         setOutputEditorUtf8(bytes) {
-            setOutputText(utf8Decoder.decode(bytes));
+            return setOutputText(utf8Decoder.decode(bytes));
         },
 
         clearInput: function () {
