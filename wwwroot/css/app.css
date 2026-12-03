@@ -134,6 +134,10 @@ html[data-bs-theme] .cm-editor .cm-selectionBackground, html[data-bs-theme] .cm-
     background: var(--bs-primary-bg-subtle) !important;
 }
 
+html[data-bs-theme] .cm-editor .cm-content {
+    caret-color: var(--bs-body-color);
+}
+
 main {
     min-width: 0;
 }
