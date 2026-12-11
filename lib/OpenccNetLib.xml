@@ -629,8 +629,9 @@
             <c>&lt;slot&gt;:&lt;append|override&gt;:&lt;path&gt;</c> tokens and
             <see cref="M:OpenccNetLib.CustomDictSpec.FromFile(OpenccNetLib.DictSlot,System.String,OpenccNetLib.CustomDictMode)"/> when constructing a
             file-backed specification from strongly typed C# values. Specifications are
-            applied with <see cref="M:OpenccNetLib.DictionaryLib.WithCustomDicts(OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec})"/>; construction and
-            parsing do not load dictionary files.
+            applied in place by <see cref="M:OpenccNetLib.DictionaryLib.WithCustomDicts(OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec})"/> or to a private
+            dictionary copy when supplied to an <see cref="T:OpenccNetLib.Opencc"/> constructor. Files are
+            loaded when a specification is applied.
             </remarks>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Slot">
@@ -642,7 +643,8 @@
             <summary>
             Optional custom dictionary file paths.
             Files are applied in array order.
-            Later files overwrite earlier duplicate keys.
+            Later files overwrite earlier duplicate keys. Relative paths are resolved against
+            <see cref="P:System.AppContext.BaseDirectory"/> when applied.
             </summary>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Pairs">
@@ -650,7 +652,8 @@
             Optional in-memory custom dictionary pairs.
             When both <see cref="P:OpenccNetLib.CustomDictSpec.Paths"/> and <see cref="P:OpenccNetLib.CustomDictSpec.Pairs"/> are provided,
             file entries are applied first, then pairs are applied last.
-            Therefore, pairs overwrite duplicate keys from files.
+            Pairs overwrite duplicate keys from files. For post-load application, null or empty
+            keys are skipped and null values are stored as empty strings.
             </summary>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Mode">
@@ -673,7 +676,7 @@
             <param name="path">The dictionary file path. The file is not opened or checked here.</param>
             <returns>A custom dictionary specification for <paramref name="path"/>.</returns>
             <exception cref="T:System.ArgumentException">
-            The slot or mode is unsupported, or <paramref name="path"/> is empty.
+            The slot or mode is unsupported, or <paramref name="path"/> is null, empty, or whitespace.
             </exception>
         </member>
         <member name="M:OpenccNetLib.CustomDictSpec.Parse(System.String)">
@@ -689,9 +692,8 @@
             <param name="value">The textual specification to parse.</param>
             <returns>The parsed custom dictionary specification.</returns>
             <exception cref="T:System.ArgumentException">
-            <paramref name="value"/> is null or malformed; contains a numeric,
-            unknown slot; contains an unsupported mode; or has an empty
-            path.
+            <paramref name="value"/> is null, blank, or malformed, or specifies a
+            numeric or unsupported slot, an unsupported mode, or a blank path.
             </exception>
         </member>
         <member name="T:OpenccNetLib.DeTofuLevel">
@@ -810,8 +812,8 @@
             <see cref="M:OpenccNetLib.DeTofuMap.Builtin(OpenccNetLib.DeTofuLevel)"/>.
             </para>
             <para>
-            The method is non-destructive: characters without a fallback mapping are preserved
-            unchanged, even when they belong to an enabled CJK extension block.
+            Characters without a fallback mapping are preserved, including unmapped characters in
+            enabled extension blocks. An undefined <paramref name="level"/> selects an empty map.
             </para>
             </remarks>
             <param name="input">The input text. A <see langword="null"/> value is treated as empty text.</param>
@@ -920,6 +922,8 @@
             <see cref="T:OpenccNetLib.DeTofuMap"/> is useful when callers want to build a fallback table once
             and reuse it across many strings, or layer application-specific fallback data on top
             of the built-in mappings from the embedded <c>CharactersTofu.txt</c> resource.
+            Customization methods modify the current map. Finish customization before sharing it
+            for concurrent conversion.
             </para>
             <para>
             Custom files and custom pairs are applied after the built-in mappings. Later mappings
@@ -944,7 +948,7 @@
             <see cref="F:OpenccNetLib.DeTofuLevel.ExtI"/> includes mapped Extension I entries only.
             </remarks>
             <param name="level">The threshold-based DeTofu extension level.</param>
-            <returns>A reusable fallback map initialized with built-in mappings.</returns>
+            <returns>An independent map initialized with the selected built-in mappings, or an empty map for an undefined level.</returns>
         </member>
         <member name="M:OpenccNetLib.DeTofuMap.WithCustomFile(System.String)">
             <summary>
@@ -970,8 +974,9 @@
             <exception cref="T:System.ArgumentNullException">
             <paramref name="path"/> is <see langword="null"/>.
             </exception>
+            <exception cref="T:System.ArgumentException">The path is empty or invalid.</exception>
             <exception cref="T:System.IO.IOException">
-            The file cannot be read.
+            The file could not be opened or read.
             </exception>
             <exception cref="T:System.UnauthorizedAccessException">
             The caller does not have permission to read the file.
@@ -988,8 +993,8 @@
             </para>
             <para>
             Only the first Unicode scalar value from each key and value is used. Empty or
-            <see langword="null"/> keys and values are ignored. Unlike file entries, direct
-            pairs do not carry an extension column, so they are always added to the map.
+            <see langword="null"/> keys and values are ignored. Direct pairs are applied
+            regardless of the extension threshold.
             </para>
             </remarks>
             <param name="pairs">Fallback pairs where the key is the tofu-risk character and the value is its fallback.</param>
@@ -1080,6 +1085,10 @@
             Represents a dictionary with string keys and values plus derived key-length metadata.
             Used for efficient word/phrase lookup in OpenCC conversion.
             </summary>
+            <remarks>
+            The length and starter properties are derived from the keys. Editing <see cref="P:OpenccNetLib.DictWithMaxLength.Dict"/>
+            directly does not update those properties or refresh existing conversion plans.
+            </remarks>
         </member>
         <member name="P:OpenccNetLib.DictWithMaxLength.Dict">
             <summary>
@@ -1125,11 +1134,11 @@
         <member name="M:OpenccNetLib.DictWithMaxLength.TryGetValue(System.String,System.String@)">
             <summary>
             Attempts to get the value associated with the specified key.
-            Aggressively inlined for performance.
             </summary>
             <param name="key">The key to locate.</param>
-            <param name="value">The value associated with the key, if found.</param>
-            <returns>True if the key was found; otherwise, false.</returns>
+            <param name="value">The associated value if found, or null if the key is absent.</param>
+            <returns><see langword="true"/> if the key was found, otherwise <see langword="false"/>.</returns>
+            <exception cref="T:System.ArgumentNullException"><paramref name="key"/> is null.</exception>
         </member>
         <member name="M:OpenccNetLib.DictWithMaxLength.TryGetValue(System.ReadOnlySpan{System.Char},System.String@)">
             <summary>
@@ -1338,7 +1347,10 @@
             <remarks>
             The dictionary is lazily initialized from a Zstandard-compressed resource
             embedded in the OpenccNetLib assembly. It does not require an external dictionary
-            file and is safe for concurrent read access from multiple threads.
+            file. Treat the shared dictionary and its slots as read-only to allow concurrent reads.
+            Loading consumes the compressed resource as a stream and materializes the complete
+            dictionary in memory. Bounded early <c>Count</c> hints can reduce allocations from
+            dictionary growth. Initialization time can vary independently of allocations.
             <para>
             To obtain a new, independent dictionary instance (e.g., when reloading from
             an external file), use <see cref="M:OpenccNetLib.DictionaryLib.FromZstd(System.String)"/> or other loader methods directly.
@@ -1362,7 +1374,7 @@
             and clears all cached conversion plans.
             </para>
             <para>
-            No new dictionary instance is created or allocated.
+            This method returns the shared <see cref="P:OpenccNetLib.DictionaryLib.Provider"/>, initializing it on first use.
             To explicitly create a separate dictionary instance, use
             <see cref="M:OpenccNetLib.DictionaryLib.FromZstd(System.String)"/> or other loader methods.
             </para>
@@ -1389,13 +1401,10 @@
             <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
             </returns>
             <remarks>
-            This filesystem loader is separate from <see cref="P:OpenccNetLib.DictionaryLib.Provider"/>, which loads the
-            built-in dictionary from an embedded assembly resource. Callers must provide the
-            path to an external dictionary file explicitly.
-            <para>
-            Unlike <see cref="M:OpenccNetLib.DictionaryLib.New"/>, this method does not change the active
-            global dictionary provider or clear cached conversion plans.
-            </para>
+            Decompressed JSON is read directly from a stream. The complete dictionary is
+            materialized in memory and missing derived lookup metadata is restored.
+            The result can be installed as the global provider with <see cref="M:OpenccNetLib.Opencc.UseCustomDictionary(OpenccNetLib.DictionaryMaxlength)"/>.
+            See <see cref="M:OpenccNetLib.DictionaryLib.FromJson(System.String)"/> for how early capacity hints are used.
             </remarks>
             <exception cref="T:System.ArgumentNullException">
             Thrown when <paramref name="relativePath"/> is <see langword="null"/>.
@@ -1406,6 +1415,9 @@
             <exception cref="T:System.IO.FileNotFoundException">
             Thrown when the Zstandard dictionary file does not exist.
             </exception>
+            <exception cref="T:System.Text.Json.JsonException">The decompressed JSON is malformed or incompatible with the dictionary format.</exception>
+            <exception cref="T:System.InvalidOperationException">The JSON root is <c>null</c>.</exception>
+            <exception cref="T:System.UnauthorizedAccessException">Access to the file is denied when opening it.</exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.DeserializeZstd(System.IO.Stream)">
             <summary>
@@ -1429,39 +1441,41 @@
             </exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.FromJson(System.String)">
-             <summary>
-             Loads a <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance from a JSON file.
-            
-             The JSON payload is deserialized and normalized through
-             <see cref="M:OpenccNetLib.DictionaryLib.EnsureDerivedMetadata(OpenccNetLib.DictionaryMaxlength)"/> to restore any
-             derived lookup metadata required by the hot conversion paths.
-            
-             This method is intended primarily for debugging, development,
-             interoperability, or external dictionary generation workflows.
-             Production applications should prefer the default embedded Zstd dictionary
-             for best reliability and deployment simplicity.
-             </summary>
-             <param name="relativePath">
-             Relative path under <see cref="P:System.AppContext.BaseDirectory"/> or an absolute
-             path to the JSON dictionary file.
-             Defaults to <c>dicts/dictionary_maxlength.json</c>.
-             </param>
-             <returns>
-             The deserialized and normalized
-             <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
-             </returns>
-             <exception cref="T:System.ArgumentException">
-             Thrown when <paramref name="relativePath"/> is null or empty.
-             </exception>
-             <exception cref="T:System.IO.FileNotFoundException">
-             Thrown when the JSON dictionary file does not exist.
-             </exception>
-             <exception cref="T:System.Text.Json.JsonException">
-             Thrown when the JSON payload is invalid or cannot be deserialized.
-             </exception>
-             <exception cref="T:System.IO.IOException">
-             Thrown when the file cannot be opened or read.
-             </exception>
+            <summary>
+            Loads an independent <see cref="T:OpenccNetLib.DictionaryMaxlength"/> from a JSON file.
+            </summary>
+            <remarks>
+            Reads JSON from a stream and materializes all dictionary entries in memory.
+            Missing derived lookup metadata is restored after deserialization.
+            <para>
+            A usable, bounded <c>Count</c> before <c>Dict</c> can pre-size a slot and
+            reduce allocations from growth. With a late, missing, or unusable hint, the
+            dictionary grows normally. A capacity hint does not guarantee faster initialization.
+            </para>
+            </remarks>
+            <param name="relativePath">
+            Relative path under <see cref="P:System.AppContext.BaseDirectory"/> or an absolute
+            path to the JSON dictionary file.
+            Defaults to <c>dicts/dictionary_maxlength.json</c>.
+            </param>
+            <returns>
+            The deserialized and normalized
+            <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
+            </returns>
+            <exception cref="T:System.ArgumentException">
+            Thrown when <paramref name="relativePath"/> is null, empty, or whitespace.
+            </exception>
+            <exception cref="T:System.IO.FileNotFoundException">
+            The path fails the file-existence check.
+            </exception>
+            <exception cref="T:System.Text.Json.JsonException">
+            The JSON is malformed or incompatible with the dictionary format.
+            </exception>
+            <exception cref="T:System.IO.IOException">
+            An I/O error occurs while opening or reading the file.
+            </exception>
+            <exception cref="T:System.InvalidOperationException">The JSON root is <c>null</c>.</exception>
+            <exception cref="T:System.UnauthorizedAccessException">Access to the file is denied when opening it.</exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.SerializeToJson(System.String,OpenccNetLib.DictionaryMaxlength)">
              <summary>
@@ -1549,6 +1563,12 @@
             <returns>
             The deserialized and normalized <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
             </returns>
+            <exception cref="T:System.ArgumentException"><paramref name="path"/> is null, empty, or whitespace.</exception>
+            <exception cref="T:System.IO.FileNotFoundException">The path fails the file-existence check.</exception>
+            <exception cref="T:System.Text.Json.JsonException">The JSON is malformed or incompatible with the dictionary format.</exception>
+            <exception cref="T:System.InvalidOperationException">The JSON root is <c>null</c>.</exception>
+            <exception cref="T:System.IO.IOException">An I/O error occurs while opening or reading the file.</exception>
+            <exception cref="T:System.UnauthorizedAccessException">Access to the file is denied when opening it.</exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.DeserializeJson(System.String)">
             <summary>
@@ -1829,74 +1849,32 @@
              </exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.WithCustomDicts(OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec})">
-             <summary>
-             Applies post-load custom dictionary modifications to an existing
-             <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
-             </summary>
-             <remarks>
-             <para>
-             This method allows additional custom dictionary files and/or in-memory
-             dictionary pairs to be appended to or override specific OpenCC dictionary
-             slots after the base dictionary has already been loaded.
-             </para>
-            
-             <para>
-             Unlike <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/>, which injects custom dictionaries during
-             initial dictionary construction, this method operates on an already-loaded
-             dictionary instance from any provider, including:
-             </para>
-            
-             <list type="bullet">
-             <item><description>default built-in dictionaries</description></item>
-             <item><description>Zstd dictionaries</description></item>
-             <item><description>CBOR dictionaries</description></item>
-             <item><description>JSON dictionaries</description></item>
-             <item><description>pure file-based dictionaries created through <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/></description></item>
-             </list>
-            
-             <para>
-             Custom dictionary specifications are applied sequentially in enumeration
-             order. Within a single <see cref="T:OpenccNetLib.CustomDictSpec"/>:
-             </para>
-            
-             <list type="number">
-             <item><description>Dictionary files are applied in array order.</description></item>
-             <item><description>In-memory pairs are applied after files.</description></item>
-             <item><description>Later entries overwrite earlier duplicate keys.</description></item>
-             </list>
-            
-             <para>
-             In <see cref="F:OpenccNetLib.CustomDictMode.Override"/> mode, the final merged result
-             replaces the entire target slot.
-             </para>
-            
-             <para>
-             The supplied <paramref name="dict"/> instance is modified in place and is
-             also returned for convenience.
-             </para>
-             
-             <para>
-             Dictionary metadata such as maximum phrase lengths and starter lookup
-             caches are automatically rebuilt after customization.
-             </para>
-             </remarks>
-             <param name="dict">
-             Target dictionary instance to customize.
-             </param>
-             <param name="specs">
-             Custom dictionary specifications describing which slots to modify
-             and how custom entries should be applied.
-             </param>
-             <returns>
-             The same <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance after customization.
-             </returns>
-             <exception cref="T:System.ArgumentNullException">
-             <paramref name="dict"/> is <c>null</c>.
-             </exception>
-             <exception cref="T:System.ArgumentException">
-             A custom dictionary specification is invalid, contains no dictionary
-             source, or references an unknown dictionary slot.
-             </exception>
+            <summary>
+            Applies custom dictionary specifications to a loaded dictionary in place.
+            </summary>
+            <remarks>
+            Specs are applied in enumeration order. Each spec applies files in array order,
+            followed by in-memory pairs. Later entries overwrite duplicate keys.
+            <see cref="F:OpenccNetLib.CustomDictMode.Override"/> replaces the entire target slot.
+            Derived lookup metadata is rebuilt for modified slots and missing metadata is restored.
+            <para>
+            Use an independently owned dictionary. The operation can leave earlier changes
+            applied if a later source fails. Existing conversion plans are not invalidated.
+            To apply specifications to a private copy for a converter, supply them to an
+            <see cref="M:OpenccNetLib.Opencc.#ctor(OpenccNetLib.OpenccConfig,OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec},System.Boolean,System.Boolean)"/> constructor.
+            </para>
+            </remarks>
+            <param name="dict">The dictionary to modify.</param>
+            <param name="specs">
+            The specifications to apply. Null elements are skipped. A null or empty sequence
+            only runs the derived-metadata restoration step.
+            </param>
+            <returns>The supplied dictionary instance after applying the specifications and restoring metadata.</returns>
+            <exception cref="T:System.ArgumentNullException"><paramref name="dict"/> is null.</exception>
+            <exception cref="T:System.ArgumentException">
+            A specification has an inactive slot, has no dictionary source, or contains a blank file path.
+            </exception>
+            <exception cref="T:System.IO.FileNotFoundException">A custom dictionary file could not be found.</exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.ApplyCustomDictSpec(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.CustomDictSpec)">
              <summary>
@@ -2276,8 +2254,9 @@
             </summary>
             <param name="path">The output file path.</param>
             <param name="dictionary">
-            Optional preloaded dictionary instance to serialize.
+            The dictionary to serialize. If null, loads the default text sources through <see cref="M:OpenccNetLib.DictionaryLib.FromDicts(System.String,System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String},System.Collections.Generic.IDictionary{OpenccNetLib.DictSlot,System.String})"/>.
             </param>
+            <remarks>The writer materializes the JSON as UTF-8 bytes and compresses them at Zstandard level 19.</remarks>
         </member>
         <member name="T:OpenccNetLib.DictRefs">
              <summary>
@@ -2472,21 +2451,25 @@
             <summary>
             Small Seal Script to regular-script transcription mappings.
             </summary>
+            <remarks>Runs before <see cref="F:OpenccNetLib.DictSlot.SealVariantsRev"/> in <see cref="F:OpenccNetLib.OpenccConfig.Seal2T"/>.</remarks>
         </member>
         <member name="F:OpenccNetLib.DictSlot.SealCharactersRev">
             <summary>
             Regular-script transcription to Small Seal Script mappings.
             </summary>
+            <remarks>Runs after <see cref="F:OpenccNetLib.DictSlot.SealVariants"/> in <see cref="F:OpenccNetLib.OpenccConfig.T2Seal"/>.</remarks>
         </member>
         <member name="F:OpenccNetLib.DictSlot.SealVariants">
             <summary>
             Modern Chinese to regular-script transcription mappings for Small Seal Script conversion.
             </summary>
+            <remarks>Runs before <see cref="F:OpenccNetLib.DictSlot.SealCharactersRev"/> in <see cref="F:OpenccNetLib.OpenccConfig.T2Seal"/>.</remarks>
         </member>
         <member name="F:OpenccNetLib.DictSlot.SealVariantsRev">
             <summary>
             Regular-script transcription to modern Chinese variant mappings.
             </summary>
+            <remarks>Runs after <see cref="F:OpenccNetLib.DictSlot.SealCharacters"/> in <see cref="F:OpenccNetLib.OpenccConfig.Seal2T"/>.</remarks>
         </member>
         <member name="T:OpenccNetLib.DictSlotExtensions">
             <summary>
@@ -2521,14 +2504,14 @@
             <param name="slot">The active dictionary slot.</param>
             <returns>The canonical slot name.</returns>
             <exception cref="T:System.ArgumentOutOfRangeException">
-            <paramref name="slot"/> is undefined.
+            <paramref name="slot"/> is outside the active dictionary slots.
             </exception>
         </member>
         <member name="M:OpenccNetLib.DictSlotExtensions.TryParse(System.String,OpenccNetLib.DictSlot@)">
             <summary>
             Strictly parses a canonical dictionary slot name.
             </summary>
-            <param name="value">The canonical name to parse. Matching is case-insensitive.</param>
+            <param name="value">The canonical name to parse. Matching ignores case and surrounding whitespace.</param>
             <param name="slot">The parsed active slot when this method returns <c>true</c>.</param>
             <returns>
             <c>true</c> when <paramref name="value"/> names an active slot; otherwise,
@@ -2539,10 +2522,10 @@
             <summary>
             Strictly parses a canonical dictionary slot name.
             </summary>
-            <param name="value">The canonical name to parse. Matching is case-insensitive.</param>
+            <param name="value">The canonical name to parse. Matching ignores case and surrounding whitespace.</param>
             <returns>The parsed active dictionary slot.</returns>
             <exception cref="T:System.ArgumentException">
-            <paramref name="value"/> is null, empty, numeric, or unknown.
+            <paramref name="value"/> is null, blank, numeric, or unknown.
             </exception>
         </member>
         <member name="T:OpenccNetLib.IdsHelper">
@@ -2687,9 +2670,10 @@
             <c>byte[]</c>. No temporary working directory is used by byte-array conversion.
             </para>
             <para>
-            The <c>byte[]</c> APIs are intentionally pure in-memory APIs: the caller supplies
-            the complete package bytes and receives a newly allocated converted package.
-            They are well suited to web, server, IPC, and other memory-oriented workflows.
+            With <c>keepFont</c> enabled, recognized font declarations are masked in supported
+            entries and restored in a single pass after text conversion. In XLSX packages,
+            font masking is limited to the shared-strings part. EPUB output writes the
+            required <c>mimetype</c> entry first and leaves that entry uncompressed.
             </para>
             <para>
             The file-based APIs use a separate streaming file-I/O path. The input package is
@@ -2699,8 +2683,8 @@
             <para>
             The rebuilt package is written to a sibling temporary file. After conversion, the
             temporary package is validated and then published to the requested output path.
-            The complete input or output package is never materialized as a managed
-            <c>byte[]</c> during normal file conversion.
+            Normal file conversion avoids allocating the complete input or output package as a managed
+            <c>byte[]</c>.
             </para>
             </remarks>
         </member>
@@ -2718,7 +2702,7 @@
             Returns <c>true</c> if the specified format is supported by
             <see cref="T:OpenccNetLib.OfficeDocConverter"/> (<c>docx/xlsx/pptx/odt/ods/odp/epub</c>).
             </summary>
-            <param name="format">Logical format name (e.g. "docx"). Case-insensitive.</param>
+            <param name="format">Format identifier such as <c>docx</c>. Matching ignores case and surrounding whitespace.</param>
             <returns>
             <see langword="true"/> if <paramref name="format"/> identifies a supported format;
             otherwise, <see langword="false"/>. Null, empty, and whitespace-only values return
@@ -2751,16 +2735,10 @@
             text transformation is performed.
             </param>
             <returns>A newly allocated byte array containing the rebuilt package.</returns>
-            <exception cref="T:System.ArgumentNullException">
-            Thrown when <paramref name="inputBytes"/> or <paramref name="textConverter"/> is null.
-            </exception>
-            <exception cref="T:System.ArgumentException">
-            Thrown when <paramref name="inputBytes"/> is empty.
-            </exception>
-            <exception cref="T:System.InvalidOperationException">
-            Thrown when the package is invalid, no convertible content is found, or the
-            supplied text converter fails.
-            </exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputBytes"/>, <paramref name="textConverter"/>).</exception>
+            <exception cref="T:System.ArgumentException">The input byte array is empty.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="format"/> is an undefined <see cref="T:OpenccNetLib.OfficeFormat"/> value.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],System.String,OpenccNetLib.TextConverter,System.Boolean)">
             <summary>
@@ -2773,18 +2751,13 @@
             overload for stronger type safety.
             </remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
-            <param name="format">Format name such as <c>docx</c>, <c>xlsx</c>, or <c>epub</c>.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
             <param name="textConverter">The text transformation applied to convertible content.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <returns>A newly allocated byte array containing the rebuilt package.</returns>
-            <exception cref="T:System.ArgumentNullException">
-            Thrown when <paramref name="inputBytes"/>, <paramref name="format"/>, or
-            <paramref name="textConverter"/> is null.
-            </exception>
-            <exception cref="T:System.ArgumentException">
-            Thrown when the input is empty or <paramref name="format"/> is unsupported.
-            </exception>
-            <exception cref="T:System.InvalidOperationException">Thrown when package conversion fails.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputBytes"/>, <paramref name="format"/>, <paramref name="textConverter"/>).</exception>
+            <exception cref="T:System.ArgumentException">The input byte array is empty. The format name is empty, whitespace, or unsupported.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytesAsync(System.Byte[],OpenccNetLib.OfficeFormat,OpenccNetLib.TextConverter,System.Boolean,System.Threading.CancellationToken)">
             <summary>
@@ -2792,10 +2765,9 @@
             caller-supplied text transformation.
             </summary>
             <remarks>
-            The underlying package conversion is synchronous and CPU-bound. This method
-            schedules that work on the thread pool so UI or request-handling code can
-            await it without occupying the calling thread. Cancellation is honored
-            before the conversion begins; once conversion is running, it completes normally.
+            Package conversion runs synchronously on a thread-pool thread. Cancellation is
+            honored before work starts.
+            <para>Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],OpenccNetLib.OfficeFormat,OpenccNetLib.TextConverter,System.Boolean)"/> that occur on the worker thread.</para>
             </remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
@@ -2803,18 +2775,23 @@
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task that resolves to the rebuilt package bytes.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytesAsync(System.Byte[],System.String,OpenccNetLib.TextConverter,System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Asynchronously converts an in-memory Office or EPUB package using a
             caller-supplied text transformation and a format name.
             </summary>
+            <remarks>An invalid format string is rejected before scheduling. Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],System.String,OpenccNetLib.TextConverter,System.Boolean)"/> that occur on the worker thread.</remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
-            <param name="format">Format name such as <c>docx</c>, <c>xlsx</c>, or <c>epub</c>.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
             <param name="textConverter">The text transformation applied to convertible content.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task that resolves to the rebuilt package bytes.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="format"/>).</exception>
+            <exception cref="T:System.ArgumentException"><paramref name="format"/> is empty, whitespace, or unsupported.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.TextConverter,System.Boolean)">
             <summary>
@@ -2828,8 +2805,8 @@
             selected text-bearing entries are materialized as strings.
             </para>
             <para>
-            After conversion, the temporary package is validated and atomically published
-            to <paramref name="outputPath"/>. Non-target package content is preserved.
+            After validation, the temporary package replaces an existing destination or is
+            moved to <paramref name="outputPath"/>. Non-target entry payloads are copied.
             </para>
             </remarks>
             <param name="inputPath">Path to the source Office or EPUB package.</param>
@@ -2837,11 +2814,11 @@
             <param name="format">The strongly typed Office or EPUB container format.</param>
             <param name="textConverter">The text transformation applied to convertible content.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
-            <exception cref="T:System.ArgumentNullException">
-            Thrown when a required path or <paramref name="textConverter"/> is null.
-            </exception>
-            <exception cref="T:System.IO.FileNotFoundException">Thrown when the input file does not exist.</exception>
-            <exception cref="T:System.InvalidOperationException">Thrown when package conversion fails.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputPath"/>, <paramref name="outputPath"/>, <paramref name="textConverter"/>).</exception>
+            <exception cref="T:System.ArgumentException">A path is empty, whitespace, or invalid.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="format"/> is an undefined <see cref="T:OpenccNetLib.OfficeFormat"/> value.</exception>
+            <exception cref="T:System.IO.FileNotFoundException">The input file fails the file-existence check.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,System.String,OpenccNetLib.TextConverter,System.Boolean)">
             <summary>
@@ -2850,9 +2827,13 @@
             </summary>
             <param name="inputPath">Path to the source Office or EPUB package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
-            <param name="format">Format name such as <c>docx</c>, <c>xlsx</c>, or <c>epub</c>.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
             <param name="textConverter">The text transformation applied to convertible content.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputPath"/>, <paramref name="outputPath"/>, <paramref name="format"/>, <paramref name="textConverter"/>).</exception>
+            <exception cref="T:System.ArgumentException">A path is empty, whitespace, or invalid. The format name is empty, whitespace, or unsupported.</exception>
+            <exception cref="T:System.IO.FileNotFoundException">The input file fails the file-existence check.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFileAsync(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.TextConverter,System.Boolean,System.Threading.CancellationToken)">
             <summary>
@@ -2862,6 +2843,7 @@
             <remarks>
             The synchronous streaming file conversion is executed on a background thread.
             Cancellation is honored before that work begins.
+            <para>Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.TextConverter,System.Boolean)"/> that occur on the worker thread.</para>
             </remarks>
             <param name="inputPath">Path to the source package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
@@ -2870,19 +2852,24 @@
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task representing the conversion operation.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFileAsync(System.String,System.String,System.String,OpenccNetLib.TextConverter,System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Asynchronously converts a filesystem-backed Office or EPUB package using a
             caller-supplied text transformation and a format name.
             </summary>
+            <remarks>An invalid format string is rejected before scheduling. Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,System.String,OpenccNetLib.TextConverter,System.Boolean)"/> that occur on the worker thread.</remarks>
             <param name="inputPath">Path to the source package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
-            <param name="format">Format name such as <c>docx</c>, <c>xlsx</c>, or <c>epub</c>.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
             <param name="textConverter">The text transformation applied to convertible content.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task representing the conversion operation.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="format"/>).</exception>
+            <exception cref="T:System.ArgumentException"><paramref name="format"/> is empty, whitespace, or unsupported.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean)">
             <summary>
@@ -2895,10 +2882,14 @@
             </remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <returns>A newly allocated byte array containing the rebuilt package.</returns>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputBytes"/>, <paramref name="converter"/>).</exception>
+            <exception cref="T:System.ArgumentException">The input byte array is empty.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="format"/> is an undefined <see cref="T:OpenccNetLib.OfficeFormat"/> value.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean)">
             <summary>
@@ -2910,37 +2901,47 @@
             format should prefer the <see cref="T:OpenccNetLib.OfficeFormat"/> overload.
             </remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
-            <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <returns>A newly allocated byte array containing the rebuilt package.</returns>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputBytes"/>, <paramref name="format"/>, <paramref name="converter"/>).</exception>
+            <exception cref="T:System.ArgumentException">The input byte array is empty. The format name is empty, whitespace, or unsupported.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytesAsync(System.Byte[],OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Asynchronously converts an in-memory Office or EPUB package using an
             initialized <see cref="T:OpenccNetLib.Opencc"/> instance.
             </summary>
+            <remarks>A null converter is checked before cancellation. Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean)"/> that occur on the worker thread.</remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task that resolves to the rebuilt package bytes.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="converter"/>).</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytesAsync(System.Byte[],System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Asynchronously converts an in-memory Office or EPUB package using an
             initialized <see cref="T:OpenccNetLib.Opencc"/> instance and a format name.
             </summary>
+            <remarks>A null converter is checked before cancellation. An invalid format string is rejected before scheduling. Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytes(System.Byte[],System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean)"/> that occur on the worker thread.</remarks>
             <param name="inputBytes">Raw bytes of the Office or EPUB package.</param>
-            <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task that resolves to the rebuilt package bytes.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="converter"/> or <paramref name="format"/>).</exception>
+            <exception cref="T:System.ArgumentException"><paramref name="format"/> is empty, whitespace, or unsupported.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean)">
             <summary>
@@ -2954,9 +2955,14 @@
             <param name="inputPath">Path to the source Office or EPUB package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputPath"/>, <paramref name="outputPath"/>, <paramref name="converter"/>).</exception>
+            <exception cref="T:System.ArgumentException">A path is empty, whitespace, or invalid.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="format"/> is an undefined <see cref="T:OpenccNetLib.OfficeFormat"/> value.</exception>
+            <exception cref="T:System.IO.FileNotFoundException">The input file fails the file-existence check.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean)">
             <summary>
@@ -2965,38 +2971,49 @@
             </summary>
             <param name="inputPath">Path to the source Office or EPUB package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
-            <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="inputPath"/>, <paramref name="outputPath"/>, <paramref name="format"/>, <paramref name="converter"/>).</exception>
+            <exception cref="T:System.ArgumentException">A path is empty, whitespace, or invalid. The format name is empty, whitespace, or unsupported.</exception>
+            <exception cref="T:System.IO.FileNotFoundException">The input file fails the file-existence check.</exception>
+            <exception cref="T:System.InvalidOperationException">The package is invalid, has no convertible content, or package conversion fails.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFileAsync(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Asynchronously converts a filesystem-backed Office or EPUB package using an
             initialized <see cref="T:OpenccNetLib.Opencc"/> instance.
             </summary>
+            <remarks>A null converter is checked before cancellation. Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,OpenccNetLib.OfficeFormat,OpenccNetLib.Opencc,System.Boolean,System.Boolean)"/> that occur on the worker thread.</remarks>
             <param name="inputPath">Path to the source package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
             <param name="format">The strongly typed Office or EPUB container format.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task representing the conversion operation.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="converter"/>).</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFileAsync(System.String,System.String,System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Asynchronously converts a filesystem-backed Office or EPUB package using an
             initialized <see cref="T:OpenccNetLib.Opencc"/> instance and a format name.
             </summary>
+            <remarks>A null converter is checked before cancellation. An invalid format string is rejected before scheduling. Once work begins, conversion runs to completion or failure. The task reports failures from <see cref="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeFile(System.String,System.String,System.String,OpenccNetLib.Opencc,System.Boolean,System.Boolean)"/> that occur on the worker thread.</remarks>
             <param name="inputPath">Path to the source package.</param>
             <param name="outputPath">Path where the rebuilt package will be written.</param>
-            <param name="format">Case-insensitive format name.</param>
-            <param name="converter">The initialized OpenCC converter.</param>
+            <param name="format">Format identifier such as <c>docx</c> or <c>epub</c>. Matching ignores case and surrounding whitespace.</param>
+            <param name="converter">The OpenCC converter whose <see cref="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)"/> method transforms each selected fragment.</param>
             <param name="punctuation">Whether OpenCC punctuation conversion is enabled.</param>
             <param name="keepFont">Whether supported font declarations should be preserved.</param>
             <param name="cancellationToken">Token used to cancel before conversion starts.</param>
             <returns>A task representing the conversion operation.</returns>
+            <exception cref="T:System.OperationCanceledException"><paramref name="cancellationToken"/> is canceled when checked before scheduling.</exception>
+            <exception cref="T:System.ArgumentNullException">A required argument is null (<paramref name="converter"/> or <paramref name="format"/>).</exception>
+            <exception cref="T:System.ArgumentException"><paramref name="format"/> is empty, whitespace, or unsupported.</exception>
         </member>
         <member name="M:OpenccNetLib.OfficeDocConverter.ConvertOfficeBytesCore(System.Byte[],OpenccNetLib.OfficeFormat,OpenccNetLib.TextConverter,System.Boolean)">
             <summary>
@@ -3475,6 +3492,7 @@
             When enabled, complete IDS expressions such as <c>⿰氵漢</c> are emitted unchanged,
             while surrounding normal text is still converted.
             </remarks>
+            <exception cref="T:System.InvalidOperationException">This instance is frozen.</exception>
         </member>
         <member name="F:OpenccNetLib.Opencc._lastError">
             <summary>
@@ -3501,6 +3519,7 @@
             When an invalid value is assigned, the configuration falls back to <c>"s2t"</c>
             and an error message is recorded internally.
             </remarks>
+            <exception cref="T:System.InvalidOperationException">A value is assigned to this property on a frozen instance.</exception>
         </member>
         <member name="M:OpenccNetLib.Opencc.SetConfig(System.String)">
             <summary>
@@ -3517,6 +3536,7 @@
             If the provided value is invalid or unrecognized, the configuration
             falls back to <c>"s2t"</c> and an error message is recorded internally.
             </remarks>
+            <exception cref="T:System.InvalidOperationException">This instance is frozen.</exception>
         </member>
         <member name="M:OpenccNetLib.Opencc.SetConfig(OpenccNetLib.OpenccConfig)">
             <summary>
@@ -3531,6 +3551,7 @@
             If an invalid enum value is provided (for example, a value created by casting an integer),
             the configuration falls back to <c>"s2t"</c> and an error message is recorded internally.
             </remarks>
+            <exception cref="T:System.InvalidOperationException">This instance is frozen.</exception>
         </member>
         <member name="M:OpenccNetLib.Opencc.ThrowIfFrozen">
             <summary>
@@ -3684,7 +3705,8 @@
             </remarks>
             <param name="customDictionary">
             The custom <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance to use for  
-            future conversion plan construction.  
+            future conversion plan construction. The provider uses this object by reference.
+            Treat it and its slots as read-only while converters use them.
             </param>
             <exception cref="T:System.ArgumentNullException">
             Thrown when <paramref name="customDictionary"/> is <see langword="null"/>.
@@ -3719,7 +3741,7 @@
             Leaves the default lazy dictionary untouched. Subsequent conversions build plans
             from the loaded custom dictionary.
             </remarks>
-            <param name="dictionaryRelativePath">The path to the dictionary file(s).</param>
+            <param name="dictionaryRelativePath">The text dictionary directory. Null, empty, and whitespace values are ignored.</param>
         </member>
         <member name="M:OpenccNetLib.Opencc.UseDictionaryFromJsonString(System.String)">
             <summary>
@@ -3730,39 +3752,60 @@
             Leaves the default lazy dictionary untouched. Subsequent conversions build plans
             from the parsed custom dictionary.
             </remarks>
-            <param name="jsonString">The JSON string representing the dictionary.</param>
+            <param name="jsonString">The JSON dictionary payload. Null, empty, and whitespace values are ignored.</param>
             <exception cref="T:System.InvalidOperationException">
-            Thrown when the JSON payload does not deserialize into a valid dictionary.
+            The JSON payload deserializes to a null dictionary.
             </exception>
+            <exception cref="T:System.Text.Json.JsonException">The JSON is malformed or incompatible with the dictionary format.</exception>
         </member>
         <member name="M:OpenccNetLib.Opencc.#ctor(System.String,OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec},System.Boolean,System.Boolean)">
             <summary>
             Initializes an <see cref="T:OpenccNetLib.Opencc"/> instance from a configuration name and optional dictionary customization.
             </summary>
-            <param name="config">The conversion configuration name (for example, <c>"s2t"</c>).</param>
+            <param name="config">A configuration name such as <c>s2t</c>. Invalid names select <c>s2t</c> and record a diagnostic.</param>
             <param name="customBase">The base dictionary, or <see langword="null"/> to choose the base automatically.</param>
             <param name="customDictSpecs">Specifications applied in enumeration order after choosing the base, or <see langword="null"/> for none.</param>
             <param name="isPreserveIds">Whether to preserve complete Unicode IDS expressions.</param>
             <param name="isFrozen">Whether the instance configuration and IDS setting are immutable.</param>
             <remarks>
-            The effective dictionary is <c>customBase ?? automaticBase</c>, followed by <paramref name="customDictSpecs"/> when supplied.
-            Mutable instances choose the active global provider; frozen instances choose <see cref="P:OpenccNetLib.DictionaryLib.Provider"/>.
-            The ordinary mutable <c>(null, null)</c> case shares <see cref="P:OpenccNetLib.ConversionPlanCache.Current"/> without a private cache.
+            Without an explicit base, a frozen instance uses <see cref="P:OpenccNetLib.DictionaryLib.Provider"/>,
+            and a mutable instance with specifications captures the active global dictionary.
+            A mutable instance with neither a base nor specifications follows subsequent global provider changes.
+            <para>
+            A non-empty sequence of specifications is applied once during construction to a deep copy
+            of the base. Null elements are skipped. With no sequence or an empty sequence, an
+            instance-owned cache uses its base by reference. Treat any dictionary used by reference
+            as read-only for the lifetime of its use by converters.
+            </para>
+            <para>
+            Frozen instances have fixed configuration and IDS settings and use an instance-owned
+            cache. Conversion can still record diagnostics through <see cref="M:OpenccNetLib.Opencc.GetLastError"/>.
+            </para>
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.#ctor(OpenccNetLib.OpenccConfig,OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec},System.Boolean,System.Boolean)">
             <summary>
             Initializes an <see cref="T:OpenccNetLib.Opencc"/> instance from a typed configuration and optional dictionary customization.
             </summary>
-            <param name="config">The conversion configuration.</param>
+            <param name="config">The conversion configuration. Undefined values select <c>s2t</c> without recording a diagnostic.</param>
             <param name="customBase">The base dictionary, or <see langword="null"/> to choose the base automatically.</param>
             <param name="customDictSpecs">Specifications applied in enumeration order after choosing the base, or <see langword="null"/> for none.</param>
             <param name="isPreserveIds">Whether to preserve complete Unicode IDS expressions.</param>
             <param name="isFrozen">Whether the instance configuration and IDS setting are immutable.</param>
             <remarks>
-            The effective dictionary is <c>customBase ?? automaticBase</c>, followed by <paramref name="customDictSpecs"/> when supplied.
-            Mutable instances choose the active global provider; frozen instances choose <see cref="P:OpenccNetLib.DictionaryLib.Provider"/>.
-            The ordinary mutable <c>(null, null)</c> case shares <see cref="P:OpenccNetLib.ConversionPlanCache.Current"/> without a private cache.
+            Without an explicit base, a frozen instance uses <see cref="P:OpenccNetLib.DictionaryLib.Provider"/>,
+            and a mutable instance with specifications captures the active global dictionary.
+            A mutable instance with neither a base nor specifications follows subsequent global provider changes.
+            <para>
+            A non-empty sequence of specifications is applied once during construction to a deep copy
+            of the base. Null elements are skipped. With no sequence or an empty sequence, an
+            instance-owned cache uses its base by reference. Treat any dictionary used by reference
+            as read-only for the lifetime of its use by converters.
+            </para>
+            <para>
+            Frozen instances have fixed configuration and IDS settings and use an instance-owned
+            cache. Conversion can still record diagnostics through <see cref="M:OpenccNetLib.Opencc.GetLastError"/>.
+            </para>
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.CreatePlanCache(OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec},System.Boolean)">
@@ -3776,9 +3819,9 @@
             specifications while preserving this instance's configuration and IDS setting.
             </summary>
             <remarks>
-            The source instance and all global dictionary/provider state remain unchanged.
-            The returned instance retains and applies the supplied specifications across
-            subsequent configuration changes and owns its own conversion-plan cache.
+            The new instance is mutable and takes its base from the active global provider.
+            A non-empty sequence is applied to a copy of that base during construction.
+            The resulting dictionary and private plan cache are used across subsequent configuration changes.
             </remarks>
             <param name="customDictSpecs">
             Custom dictionary specifications to attach to the new instance.
@@ -4317,9 +4360,10 @@
             </summary>
             <param name="inputText">The input text.</param>
             <param name="punctuation">Whether to apply Traditional-style punctuation conversion.</param>
-            <returns>The converted text.</returns>
+            <returns>The converted text, or an empty string for null or empty input.</returns>
             <remarks>
-            Uses <see cref="F:OpenccNetLib.OpenccConfig.S2Seal"/> with this instance's dictionary and IDS settings.
+            Uses <see cref="F:OpenccNetLib.OpenccConfig.S2Seal"/> regardless of <see cref="P:OpenccNetLib.Opencc.Config"/>, with this
+            instance's dictionary and IDS settings. Dictionary or conversion failures propagate to the caller.
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.T2Seal(System.String,System.Boolean)">
@@ -4328,9 +4372,10 @@
             </summary>
             <param name="inputText">The input text.</param>
             <param name="punctuation">Whether to apply Traditional-style punctuation conversion.</param>
-            <returns>The converted text.</returns>
+            <returns>The converted text, or an empty string for null or empty input.</returns>
             <remarks>
-            Uses <see cref="F:OpenccNetLib.OpenccConfig.T2Seal"/> with this instance's dictionary and IDS settings.
+            Uses <see cref="F:OpenccNetLib.OpenccConfig.T2Seal"/> regardless of <see cref="P:OpenccNetLib.Opencc.Config"/>, with this
+            instance's dictionary and IDS settings. Dictionary or conversion failures propagate to the caller.
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.Seal2S(System.String,System.Boolean)">
@@ -4339,9 +4384,10 @@
             </summary>
             <param name="inputText">The input text.</param>
             <param name="punctuation">Whether to apply Simplified-style punctuation conversion.</param>
-            <returns>The converted text.</returns>
+            <returns>The converted text, or an empty string for null or empty input.</returns>
             <remarks>
-            Uses <see cref="F:OpenccNetLib.OpenccConfig.Seal2S"/> with this instance's dictionary and IDS settings.
+            Uses <see cref="F:OpenccNetLib.OpenccConfig.Seal2S"/> regardless of <see cref="P:OpenccNetLib.Opencc.Config"/>, with this
+            instance's dictionary and IDS settings. Dictionary or conversion failures propagate to the caller.
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.Seal2T(System.String,System.Boolean)">
@@ -4350,9 +4396,10 @@
             </summary>
             <param name="inputText">The input text.</param>
             <param name="punctuation">Whether to apply Traditional-style punctuation conversion.</param>
-            <returns>The converted text.</returns>
+            <returns>The converted text, or an empty string for null or empty input.</returns>
             <remarks>
-            Uses <see cref="F:OpenccNetLib.OpenccConfig.Seal2T"/> with this instance's dictionary and IDS settings.
+            Uses <see cref="F:OpenccNetLib.OpenccConfig.Seal2T"/> regardless of <see cref="P:OpenccNetLib.Opencc.Config"/>, with this
+            instance's dictionary and IDS settings. Dictionary or conversion failures propagate to the caller.
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.Convert(System.String,System.Boolean)">
@@ -4366,7 +4413,9 @@
             If conversion throws, returns the diagnostic also available through <see cref="M:OpenccNetLib.Opencc.GetLastError"/>.
             </returns>
             <remarks>
-            Assigning an invalid configuration selects <c>s2t</c> and records a diagnostic.
+            Null or empty input records a diagnostic. A successful conversion can leave a previous
+            diagnostic in place. The direction-specific methods, such as <see cref="M:OpenccNetLib.Opencc.S2Seal(System.String,System.Boolean)"/>,
+            propagate conversion exceptions.
             </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.St(System.String)">
@@ -4374,22 +4423,30 @@
             Converts Simplified Chinese characters to Traditional Chinese (single character only).
             </summary>
             <param name="inputText">The input text.</param>
-            <returns>The converted text.</returns>
+            <returns>The converted text, or an empty string for null or empty input.</returns>
+            <remarks>Uses the built-in Simplified-to-Traditional character dictionary.</remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.Ts(System.String)">
             <summary>
             Converts Traditional Chinese characters to Simplified Chinese (single character only).
             </summary>
             <param name="inputText">The input text.</param>
-            <returns>The converted text.</returns>
+            <returns>The converted text, or an empty string for null or empty input.</returns>
+            <remarks>Uses the built-in Traditional-to-Simplified character dictionary.</remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.ZhoCheck(System.String)">
             <summary>
-            Checks if the input text is Simplified, Traditional, or neither.
-            Returns 1 if Traditional, 2 if Simplified, 0 otherwise.
+            Estimates whether a sample of the input contains Traditional or Simplified Chinese.
             </summary>
             <param name="inputText">The input text to check.</param>
-            <returns>1 for Traditional, 2 for Simplified, 0 for neither.</returns>
+            <returns>
+            1 if the built-in Traditional-to-Simplified character mapping changes the sample,
+            2 if only the reverse mapping changes it, or 0 if neither changes it or there is no sample.
+            </returns>
+            <remarks>
+            The scan takes up to 500 UTF-16 code units without splitting a surrogate pair at the
+            boundary. After filtering, it checks up to the first 100 text elements.
+            </remarks>
         </member>
         <member name="M:OpenccNetLib.Opencc.ConversionChangesText(System.ReadOnlySpan{System.Char},OpenccNetLib.DictWithMaxLength,System.Int32)">
             <summary>
@@ -4719,23 +4776,27 @@
         </member>
         <member name="F:OpenccNetLib.OpenccConfig.S2Seal">
             <summary>
-            Simplified Chinese → Small Seal Script.
+            Simplified Chinese → Small Seal Script. Canonical name <c>s2seal</c>.
             </summary>
+            <remarks>Converts Simplified Chinese to Traditional Chinese before applying the Small Seal Script mappings. See <see cref="M:OpenccNetLib.Opencc.S2Seal(System.String,System.Boolean)"/>.</remarks>
         </member>
         <member name="F:OpenccNetLib.OpenccConfig.T2Seal">
             <summary>
-            Traditional Chinese → Small Seal Script.
+            Traditional Chinese → Small Seal Script. Canonical name <c>t2seal</c>.
             </summary>
+            <remarks>Applies <see cref="F:OpenccNetLib.DictSlot.SealVariants"/> followed by <see cref="F:OpenccNetLib.DictSlot.SealCharactersRev"/>. See <see cref="M:OpenccNetLib.Opencc.T2Seal(System.String,System.Boolean)"/>.</remarks>
         </member>
         <member name="F:OpenccNetLib.OpenccConfig.Seal2S">
             <summary>
-            Small Seal Script → Simplified Chinese.
+            Small Seal Script → Simplified Chinese. Canonical name <c>seal2s</c>.
             </summary>
+            <remarks>Applies the Small Seal Script reverse mappings before the Traditional-to-Simplified conversion. See <see cref="M:OpenccNetLib.Opencc.Seal2S(System.String,System.Boolean)"/>.</remarks>
         </member>
         <member name="F:OpenccNetLib.OpenccConfig.Seal2T">
             <summary>
-            Small Seal Script → Traditional Chinese.
+            Small Seal Script → Traditional Chinese. Canonical name <c>seal2t</c>.
             </summary>
+            <remarks>Applies <see cref="F:OpenccNetLib.DictSlot.SealCharacters"/> followed by <see cref="F:OpenccNetLib.DictSlot.SealVariantsRev"/>. See <see cref="M:OpenccNetLib.Opencc.Seal2T(System.String,System.Boolean)"/>.</remarks>
         </member>
         <member name="T:OpenccNetLib.OpenccConfigExtensions">
             <summary>
