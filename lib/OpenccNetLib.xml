@@ -531,7 +531,7 @@
             </returns>
             <threadsafety>
             Thread-safe. Concurrent calls for the same <see cref="T:OpenccNetLib.ConversionPlanCache.UnionKey"/> may result in
-            one redundant <see cref="M:OpenccNetLib.StarterUnion.Build(System.Collections.Generic.IReadOnlyList{OpenccNetLib.DictWithMaxLength})"/> invocation, but only the first
+            one redundant <see cref="M:OpenccNetLib.StarterUnion.Build(System.Collections.Generic.IReadOnlyList{OpenccNetLib.DictWithMaxLength},OpenccNetLib.SecondScalarGate)"/> invocation, but only the first
             successful result is stored in the cache.
             </threadsafety>
         </member>
@@ -4944,12 +4944,13 @@
             The minimum key length, in UTF-16 code units, or zero if no key uses the starter.
             </param>
         </member>
-        <member name="M:OpenccNetLib.StarterUnion.Build(System.Collections.Generic.IReadOnlyList{OpenccNetLib.DictWithMaxLength})">
+        <member name="M:OpenccNetLib.StarterUnion.Build(System.Collections.Generic.IReadOnlyList{OpenccNetLib.DictWithMaxLength},OpenccNetLib.SecondScalarGate)">
             <summary>
             FAST PATH: Build from precomputed per-starter masks (no key scans).
             Falls back to legacy key-scan if StarterLenMask is absent.
             </summary>
             <param name="dictionaries">The dictionaries whose starter metadata is combined.</param>
+            <param name="stPhraseGate">The optional prefix filter for the first dictionary.</param>
             <returns>
             A union containing the combined maximum, minimum, and allowed key lengths for each starter.
             </returns>
