@@ -652,8 +652,9 @@
             Optional in-memory custom dictionary pairs.
             When both <see cref="P:OpenccNetLib.CustomDictSpec.Paths"/> and <see cref="P:OpenccNetLib.CustomDictSpec.Pairs"/> are provided,
             file entries are applied first, then pairs are applied last.
-            Pairs overwrite duplicate keys from files. For post-load application, null or empty
-            keys are skipped and null values are stored as empty strings.
+            Pairs overwrite duplicate keys from files. Character, punctuation, and character
+            variant slots require exactly one valid Unicode scalar per key. Phrase slots
+            skip null or empty keys. Null values are stored as empty strings.
             </summary>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Mode">
@@ -1696,13 +1697,13 @@
              The specified slot name is not a supported OpenCC dictionary slot.
              </exception>
         </member>
-        <member name="M:OpenccNetLib.DictionaryLib.AppendSlot(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.DictSlot,System.String)">
+        <member name="M:OpenccNetLib.DictionaryLib.AppendSlot(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.DictSlot,System.Collections.Generic.Dictionary{System.String,System.String})">
              <summary>
              Appends custom dictionary entries into an existing OpenCC dictionary slot.
             
              <para>
-             Custom entries are loaded through the centralized dictionary loader and
-             merged into the target slot using "late-comer wins" behavior, meaning
+             Validated custom entries are merged into the target slot using
+             "late-comer wins" behavior, meaning
              appended entries override earlier mappings with the same key.
              </para>
             
@@ -1725,14 +1726,9 @@
              <param name="slot">
              OpenCC dictionary slot name.
              </param>
-             <param name="path">
-             Path to the custom dictionary text file.
-             </param>
+             <param name="extra">Validated custom dictionary entries.</param>
              <exception cref="T:System.ArgumentException">
              The specified slot name is not a supported OpenCC dictionary slot.
-             </exception>
-             <exception cref="T:System.IO.FileNotFoundException">
-             The specified custom dictionary file could not be found.
              </exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.RebuildDictionaryMetadata(OpenccNetLib.DictWithMaxLength)">
@@ -1827,10 +1823,11 @@
              One or more required dictionary files could not be found.
              </exception>
              <exception cref="T:System.ArgumentException">
-             An unknown custom dictionary slot was provided.
+             An unknown custom dictionary slot was provided or a key violates the
+             single-scalar slot contract.
              </exception>
         </member>
-        <member name="M:OpenccNetLib.DictionaryLib.LoadFile(System.String)">
+        <member name="M:OpenccNetLib.DictionaryLib.ReadFile(System.String,OpenccNetLib.DictSlot)">
              <summary>
              Loads a dictionary from a UTF-8-compatible OpenCC text dictionary file.
             
@@ -1840,10 +1837,8 @@
              keys use late-comer wins behavior.
              </summary>
              <param name="path">The path to the dictionary text file.</param>
-             <returns>
-             A <see cref="T:OpenccNetLib.DictWithMaxLength"/> instance with loaded data and rebuilt
-             length/starter metadata.
-             </returns>
+             <param name="slot">The target dictionary slot.</param>
+             <returns>Validated dictionary entries.</returns>
              <exception cref="T:System.IO.FileNotFoundException">
              Thrown when the dictionary text file does not exist.
              </exception>
@@ -1858,8 +1853,8 @@
             <see cref="F:OpenccNetLib.CustomDictMode.Override"/> replaces the entire target slot.
             Derived lookup metadata is rebuilt for modified slots and missing metadata is restored.
             <para>
-            Use an independently owned dictionary. The operation can leave earlier changes
-            applied if a later source fails. Existing conversion plans are not invalidated.
+            Use an independently owned dictionary. All sources are read and validated before
+            applying changes. Existing conversion plans are not invalidated.
             To apply specifications to a private copy for a converter, supply them to an
             <see cref="M:OpenccNetLib.Opencc.#ctor(OpenccNetLib.OpenccConfig,OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec},System.Boolean,System.Boolean)"/> constructor.
             </para>
@@ -1872,59 +1867,10 @@
             <returns>The supplied dictionary instance after applying the specifications and restoring metadata.</returns>
             <exception cref="T:System.ArgumentNullException"><paramref name="dict"/> is null.</exception>
             <exception cref="T:System.ArgumentException">
-            A specification has an inactive slot, has no dictionary source, or contains a blank file path.
+            A specification has an inactive slot, has no dictionary source, contains a blank file path,
+            or violates the single-scalar key contract.
             </exception>
             <exception cref="T:System.IO.FileNotFoundException">A custom dictionary file could not be found.</exception>
-        </member>
-        <member name="M:OpenccNetLib.DictionaryLib.ApplyCustomDictSpec(OpenccNetLib.DictionaryMaxlength,OpenccNetLib.CustomDictSpec)">
-             <summary>
-             Applies a single <see cref="T:OpenccNetLib.CustomDictSpec"/> to a target
-             <see cref="T:OpenccNetLib.DictionaryMaxlength"/> instance.
-             </summary>
-             <remarks>
-             <para>
-             This is the internal core implementation behind
-             <see cref="M:OpenccNetLib.DictionaryLib.WithCustomDicts(OpenccNetLib.DictionaryMaxlength,System.Collections.Generic.IEnumerable{OpenccNetLib.CustomDictSpec})"/>.
-             </para>
-            
-             <para>
-             Depending on <see cref="T:OpenccNetLib.CustomDictMode"/>, custom dictionary entries
-             are either appended to the existing slot or used to replace the entire
-             slot.
-             </para>
-            
-             <para>
-             When both dictionary files and in-memory pairs are provided:
-             </para>
-            
-             <list type="number">
-             <item><description>Files are loaded and applied in array order.</description></item>
-             <item><description>Pairs are applied after files.</description></item>
-             <item><description>Later entries overwrite earlier duplicate keys.</description></item>
-             </list>
-            
-             <para>
-             In <see cref="F:OpenccNetLib.CustomDictMode.Override"/> mode, a temporary slot is built,
-             fully populated, and then atomically replaces the original slot after
-             metadata reconstruction completes.
-             </para>
-            
-             <para>
-             Slot metadata such as maximum phrase lengths and starter lookup caches
-             are rebuilt automatically before the slot becomes visible to callers.
-             </para>
-             </remarks>
-             <param name="dict">
-             Target dictionary instance to modify.
-             </param>
-             <param name="spec">
-             Custom dictionary specification describing the target slot,
-             dictionary sources, and merge behavior.
-             </param>
-             <exception cref="T:System.ArgumentException">
-             The specification references an unknown slot, contains no dictionary
-             source, or contains an invalid dictionary path.
-             </exception>
         </member>
         <member name="M:OpenccNetLib.DictionaryLib.BuildStarterLenMask(OpenccNetLib.DictWithMaxLength)">
             <summary>
