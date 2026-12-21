@@ -644,7 +644,8 @@
             Optional custom dictionary file paths.
             Files are applied in array order.
             Later files overwrite earlier duplicate keys. Relative paths are resolved against
-            <see cref="P:System.AppContext.BaseDirectory"/> when applied.
+            <see cref="P:System.AppContext.BaseDirectory"/> when applied. Character-only slots require one valid Unicode scalar in each key
+            and selected first replacement candidate.
             </summary>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Pairs">
@@ -653,8 +654,8 @@
             When both <see cref="P:OpenccNetLib.CustomDictSpec.Paths"/> and <see cref="P:OpenccNetLib.CustomDictSpec.Pairs"/> are provided,
             file entries are applied first, then pairs are applied last.
             Pairs overwrite duplicate keys from files. Character, punctuation, and character
-            variant slots require exactly one valid Unicode scalar per key. Phrase slots
-            skip null or empty keys. Null values are stored as empty strings.
+            variant slots require exactly one valid Unicode scalar in each key and supplied replacement.
+            Phrase slots skip null or empty keys and store null values as empty strings.
             </summary>
         </member>
         <member name="P:OpenccNetLib.CustomDictSpec.Mode">
@@ -1823,11 +1824,11 @@
              One or more required dictionary files could not be found.
              </exception>
              <exception cref="T:System.ArgumentException">
-             An unknown custom dictionary slot was provided or a key violates the
+             An unknown custom dictionary slot was provided or a key or replacement violates the
              single-scalar slot contract.
              </exception>
         </member>
-        <member name="M:OpenccNetLib.DictionaryLib.ReadFile(System.String,OpenccNetLib.DictSlot)">
+        <member name="M:OpenccNetLib.DictionaryLib.ReadFile(System.String,OpenccNetLib.DictSlot,System.Boolean)">
              <summary>
              Loads a dictionary from a UTF-8-compatible OpenCC text dictionary file.
             
@@ -1838,6 +1839,7 @@
              </summary>
              <param name="path">The path to the dictionary text file.</param>
              <param name="slot">The target dictionary slot.</param>
+             <param name="isCustom">Whether to enforce the custom replacement contract.</param>
              <returns>Validated dictionary entries.</returns>
              <exception cref="T:System.IO.FileNotFoundException">
              Thrown when the dictionary text file does not exist.
@@ -1868,7 +1870,7 @@
             <exception cref="T:System.ArgumentNullException"><paramref name="dict"/> is null.</exception>
             <exception cref="T:System.ArgumentException">
             A specification has an inactive slot, has no dictionary source, contains a blank file path,
-            or violates the single-scalar key contract.
+            or violates the single-scalar pair contract.
             </exception>
             <exception cref="T:System.IO.FileNotFoundException">A custom dictionary file could not be found.</exception>
         </member>
@@ -3710,7 +3712,7 @@
             </summary>
             <param name="config">A configuration name such as <c>s2t</c>. Invalid names select <c>s2t</c> and record a diagnostic.</param>
             <param name="customBase">The base dictionary, or <see langword="null"/> to choose the base automatically.</param>
-            <param name="customDictSpecs">Specifications applied in enumeration order after choosing the base, or <see langword="null"/> for none.</param>
+            <param name="customDictSpecs">Specifications applied in enumeration order after choosing the base, or <see langword="null"/> for none. Character-only slots require a single valid Unicode scalar in both the key and effective replacement.</param>
             <param name="isPreserveIds">Whether to preserve complete Unicode IDS expressions.</param>
             <param name="isFrozen">Whether the instance configuration and IDS setting are immutable.</param>
             <remarks>
@@ -3735,7 +3737,7 @@
             </summary>
             <param name="config">The conversion configuration. Undefined values select <c>s2t</c> without recording a diagnostic.</param>
             <param name="customBase">The base dictionary, or <see langword="null"/> to choose the base automatically.</param>
-            <param name="customDictSpecs">Specifications applied in enumeration order after choosing the base, or <see langword="null"/> for none.</param>
+            <param name="customDictSpecs">Specifications applied in enumeration order after choosing the base, or <see langword="null"/> for none. Character-only slots require a single valid Unicode scalar in both the key and effective replacement.</param>
             <param name="isPreserveIds">Whether to preserve complete Unicode IDS expressions.</param>
             <param name="isFrozen">Whether the instance configuration and IDS setting are immutable.</param>
             <remarks>
@@ -3770,7 +3772,7 @@
             The resulting dictionary and private plan cache are used across subsequent configuration changes.
             </remarks>
             <param name="customDictSpecs">
-            Custom dictionary specifications to attach to the new instance.
+            Custom dictionary specifications to attach to the new instance. Character-only slots require a single valid Unicode scalar in both the key and effective replacement.
             </param>
             <returns>
             A new isolated <see cref="T:OpenccNetLib.Opencc"/> instance with the same configuration and
